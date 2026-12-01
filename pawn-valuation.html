@@ -110,10 +110,11 @@ function analyzePawn(pos,r,f){
   let potential={4:0.12,5:0.22,6:0.42,7:0.72}[rank]||0;
   if(advanceSteps===1)potential+=0.12;
   if(controlCount>0)potential-=Math.min(0.35,controlCount*0.12);
-  if(promotionAttacked)potential-=0.22;
+  if(promotionAttacked)potential-=0.55;
   if(enemyKingDist<=1)potential-=0.35;else if(enemyKingDist<=2)potential-=0.20;else if(enemyKingDist<=3)potential-=0.08;
   if(friendlyKingDist<=2)potential+=0.10;
   if(friendlySupport)potential+=0.06;
+  if(promotionAttacked&&!friendlySupport&&friendlyKingDist>2)potential=0;
   potential=Math.max(0,Math.min(0.95,potential));
   value=1+8*potential;
   if(value<1.15)value=1;
