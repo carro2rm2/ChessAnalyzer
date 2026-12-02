@@ -171,7 +171,7 @@ function loadGame(){
   game=new Chess();const raw=document.getElementById("pgn").value.trim();if(!raw)throw Error("Paste a PGN first.");
   const ok=game.load_pgn(raw,{sloppy:true});if(!ok)throw Error("Could not read this PGN. Check the notation and try again.");
   headers=game.header();const hist=game.history({verbose:true});const replay=new Chess();states=[{fen:replay.fen(),label:"",turn:replay.turn()}];
-  hist.forEach(m=>{replay.move(m);states.push({fen:replay.fen(),label:(m.color==="w"?m.move_number+". ":m.move_number+"... ")+m.san,turn:replay.turn()})});
+  hist.forEach((m,i)=>{replay.move(m);const moveNo=Math.floor(i/2)+1;states.push({fen:replay.fen(),label:(m.color==="w"?moveNo+". ":moveNo+"... ")+m.san,turn:replay.turn()})});
   index=0;document.getElementById("results").hidden=false;
   document.getElementById("gameTitle").textContent=(headers.White||"White")+" vs "+(headers.Black||"Black")+(headers.Result?" · "+headers.Result:"");
   document.getElementById("ply").max=states.length-1;document.getElementById("status").textContent="Loaded "+hist.length+" plies across "+(states.length)+" positions. Choose any point in the game.";
