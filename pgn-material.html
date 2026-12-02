@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ChessAnalyzer · PGN Material Analyzer</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:26px 16px;background:#101820;color:#f1f5f9;font-family:Arial,sans-serif}.container{max-width:1050px;margin:auto}header{text-align:center;margin-bottom:20px}h1{margin:0 0 8px;font-size:32px}.subtitle,.muted,.note{color:#aab7c4}.panel{background:#1c2935;border:1px solid #344454;border-radius:12px;padding:19px;margin:16px 0}textarea,input,button{font:inherit}textarea,input{width:100%;padding:12px;border-radius:7px;border:1px solid #526477;background:#101820;color:white}textarea{min-height:170px;resize:vertical;line-height:1.45;font-family:Consolas,monospace;font-size:13px}button{padding:11px 15px;background:#16a36a;color:white;border:0;border-radius:7px;font-weight:bold;cursor:pointer}button.secondary{background:#34495c}button:disabled{opacity:.45;cursor:not-allowed}label{display:block;margin:12px 0 6px;color:#c7d3df}.controls{display:flex;gap:9px;flex-wrap:wrap;margin-top:10px}.status{font-size:13px;color:#b8c7d5;line-height:1.5}.error{color:#ff8585}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.metric{background:#263747;border-radius:9px;padding:15px;text-align:center}.metric small{display:block;color:#b8c7d5;margin-bottom:7px}.metric strong{font-size:28px}.positive{color:#65d6a3}.negative{color:#ff8585}.muted{font-size:13px}.board-wrap{display:flex;justify-content:center}.board{width:min(100%,420px);display:grid;grid-template-columns:repeat(8,1fr);border:4px solid #526477}.sq{aspect-ratio:1;display:flex;align-items:center;justify-content:center;font-family:"Segoe UI Symbol","DejaVu Sans",serif;font-size:clamp(22px,5vw,42px)}.light{background:#e6dfce;color:#17212b}.dark{background:#78917d;color:#101820}.analysis-grid{display:grid;grid-template-columns:minmax(260px,420px) 1fr;gap:22px;align-items:start}.nav{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:12px 0}.nav button{background:#34495c}.move-label{text-align:center;color:#c7d3df;font-size:14px}.scorebar{height:13px;border-radius:10px;background:#344454;overflow:hidden;display:flex;margin:14px 0}.scorebar span{height:100%;display:block}.whitebar{background:#e6dfce}.blackbar{background:#526477}table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:9px 7px;border-bottom:1px solid #344454}th{color:#aab7c4}.table-wrap{overflow-x:auto}.pawn-note{font-size:12px;color:#aab7c4;line-height:1.45}.chart{width:100%;height:190px;background:#17232e;border-radius:8px}.chart text{fill:#aab7c4;font-size:11px}.legend{display:flex;gap:15px;flex-wrap:wrap;font-size:12px;color:#b8c7d5}.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}.home{color:#76baff;text-decoration:none}.home:hover{text-decoration:underline}@media(max-width:760px){.analysis-grid{grid-template-columns:1fr}.grid{grid-template-columns:1fr}.metric strong{font-size:24px}}
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+</head>
+<body><div class="container">
+<header><h1>♟ PGN Material Analyzer</h1><div class="subtitle">Compare standard material with dynamic pawn value across an entire game</div><p><a class="home" href="index.html">← Back to ChessAnalyzer</a> · <a class="home" href="pawn-valuation.html">Dynamic Pawn Valuation</a></p></header>
+<div class="panel">
+<h2>Paste a PGN game</h2>
+<p class="note">Paste a complete PGN or a game fragment with move numbers. Load it, then move through the game one ply at a time or jump to any position. This tool calculates standard material and the current experimental pawn-potential model.</p>
+<textarea id="pgn" spellcheck="false">[Event "Sample Game"]
+[Site "ChessAnalyzer"]
+[Result "*"]
+
+1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O *</textarea>
+<div class="controls"><button id="load">Load PGN</button><button class="secondary" id="example">Restore sample</button></div>
+<p id="status" class="status">Ready. Load the sample or paste your own PGN.</p>
+</div>
+<div id="results" hidden>
+<div class="panel">
+<h2 id="gameTitle">Game analysis</h2>
+<div class="move-label" id="moveLabel">Starting position</div>
+<div class="nav"><button id="start">|← Start</button><button id="back">← Back</button><button id="forward">Forward →</button><button id="end">End →|</button></div>
+<label for="ply">Choose position: <span id="plyText">0</span></label>
+<input id="ply" type="range" min="0" max="0" value="0">
+<div class="analysis-grid">
+<div><div class="board-wrap"><div class="board" id="board"></div></div><p class="muted" id="turnText"></p></div>
+<div>
+<h3>Material comparison</h3>
+<div class="grid">
+<div class="metric"><small>Standard material</small><strong id="standardScore">—</strong><div class="muted" id="standardSide"></div></div>
+<div class="metric"><small>Adjusted material</small><strong id="adjustedScore">—</strong><div class="muted" id="adjustedSide"></div></div>
+</div>
+<div class="scorebar"><span class="whitebar" id="whiteBar"></span><span class="blackbar" id="blackBar"></span></div>
+<p class="note" id="differenceNote"></p>
+</div>
+</div>
+</div>
+<div class="panel">
+<h2>What changed the valuation?</h2>
+<div class="grid">
+<div><h3>Standard material</h3><p class="note" id="standardBreakdown"></p></div>
+<div><h3>Adjusted material</h3><p class="note" id="adjustedBreakdown"></p></div>
+</div>
+<div class="table-wrap"><table><thead><tr><th>Side</th><th>Pawn</th><th>Passed?</th><th>Standard</th><th>Adjusted</th><th>Assessment / reasons</th></tr></thead><tbody id="pawnRows"></tbody></table></div>
+<p class="pawn-note">Pawn values use the experimental static heuristic from Dynamic Pawn Valuation. A premium is not proof of a forced promotion. Attack maps do not fully account for pinned pieces, tactical sequences, exchanges, or sacrifices.</p>
+</div>
+<div class="panel">
+<h2>Material through the game</h2>
+<p class="note">The graph shows White's advantage at each position. Positive values favor White; negative values favor Black. The solid line is conventional material, and the dashed line includes pawn potential and structure bonuses.</p>
+<svg id="chart" class="chart" viewBox="0 0 900 190" preserveAspectRatio="none" role="img" aria-label="Material advantage throughout the game"></svg>
+<div class="legend"><span><i class="dot" style="background:#e6dfce"></i>Standard material</span><span><i class="dot" style="background:#65d6a3"></i>Adjusted material</span></div>
+</div>
+<div class="panel"><h2>Game moves</h2><div class="table-wrap"><table><thead><tr><th>#</th><th>White</th><th>Black</th></tr></thead><tbody id="moves"></tbody></table></div></div>
+</div>
+<div class="panel"><h2>How to interpret this</h2><ul class="note">
+<li><b>Standard material</b> uses pawn = 1, knight/bishop = 3, rook = 5, queen = 9. This is the conventional material count often shown in chess interfaces.</li>
+<li><b>Adjusted material</b> adds the experimental pawn-promotion premiums and connected-passer bonuses.</li>
+<li>The PGN contains moves and positions, not Chess.com's internal material-evaluation record. So the standard column is a Chess.com-style baseline, not a claim that we have retrieved Chess.com's exact score.</li>
+<li>This is a material model, not a full position evaluation. It does not include positional compensation, king safety, initiative, or engine search.</li>
+</ul></div>
+<footer class="muted" style="text-align:center;margin:24px">ChessAnalyzer · Experimental feature</footer>
+</div>
+<script>
+const sample=document.getElementById("pgn").value;
+const GLYPHS={K:"♔",Q:"♕",R:"♖",B:"♗",N:"♘",P:"♙",k:"♚",q:"♛",r:"♜",b:"♝",n:"♞",p:"♟"};
+const VALUES={p:1,n:3,b:3,r:5,q:9,k:0},FILES="abcdefgh";
+let game=null,states=[],index=0,headers={};
+function parseFen(fen){
+ const parts=fen.split(/\s+/),rows=parts[0].split("/"),b=Array.from({length:8},()=>Array(8).fill(""));
+ rows.forEach((row,r)=>{let f=0;for(const ch of row){if(/[1-8]/.test(ch))f+=Number(ch);else if(/[prnbqkPRNBQK]/.test(ch)&&f<8)b[r][f++]=ch;else throw Error("Invalid FEN board.");}if(f!==8)throw Error("Invalid FEN rank.");});
+ return {b};
+}
+const sideOf=p=>p?(p===p.toUpperCase()?"w":"b"):null;
+const square=(r,f)=>FILES[f]+(8-r);
+function inside(r,f){return r>=0&&r<8&&f>=0&&f<8}
+function attacks(board,r,f,by){
+ for(let y=0;y<8;y++)for(let x=0;x<8;x++){
+  const p=board[y][x];if(!p||sideOf(p)!==by)continue;
+  const k=p.toLowerCase(),dr=r-y,df=f-x;
+  if(k==="p"){if(dr===(by==="w"?-1:1)&&Math.abs(df)===1)return true;continue}
+  if(k==="n"){if((Math.abs(dr)===2&&Math.abs(df)===1)||(Math.abs(dr)===1&&Math.abs(df)===2))return true;continue}
+  if(k==="k"){if(Math.max(Math.abs(dr),Math.abs(df))===1)return true;continue}
+  const diag=Math.abs(dr)===Math.abs(df)&&dr!==0,straight=(dr===0)!==(df===0);
+  if((k==="b"&&!diag)||(k==="r"&&!straight)||(k==="q"&&!diag&&!straight))continue;
+  const sy=Math.sign(dr),sx=Math.sign(df);let cy=y+sy,cx=x+sx,clear=true;
+  while(cy!==r||cx!==f){if(board[cy][cx]){clear=false;break}cy+=sy;cx+=sx}
+  if(clear)return true;
+ }
+ return false;
+}
+function kingSquare(board,color){for(let r=0;r<8;r++)for(let f=0;f<8;f++)if(board[r][f]===(color==="w"?"K":"k"))return [r,f];return null}
+function distance(a,b){return a&&b?Math.max(Math.abs(a[0]-b[0]),Math.abs(a[1]-b[1])):99}
+function pawnValue(pos,r,f){
+ const b=pos.b,p=b[r][f],color=sideOf(p),enemy=color==="w"?"b":"w",dir=color==="w"?-1:1,rank=8-r;
+ let isPassed=true;
+ for(let y=0;y<8;y++)for(let x=0;x<8;x++)if(b[y][x]&&b[y][x].toLowerCase()==="p"&&sideOf(b[y][x])===enemy&&Math.abs(x-f)<=1&&(color==="w"?(8-y)>rank:(8-y)<rank))isPassed=false;
+ const path=[];for(let y=r+dir;inside(y,f);y+=dir)path.push([y,f]);
+ const blocker=path.find(([y,x])=>b[y][x]&&sideOf(b[y][x])===enemy),ownBlock=path.find(([y,x])=>b[y][x]&&sideOf(b[y][x])===color);
+ const ek=kingSquare(b,enemy),fk=kingSquare(b,color),promotion=[color==="w"?0:7,f];
+ const control=path.filter(([y,x])=>attacks(b,y,x,enemy)).length,promoAttack=attacks(b,promotion[0],promotion[1],enemy),support=attacks(b,r,f,color);
+ const ekd=distance(ek,promotion),fkd=distance(fk,promotion);
+ let value=1,reasons=[];
+ if(isPassed&&rank>=4&&!blocker&&!ownBlock){
+  let potential={4:.12,5:.22,6:.42,7:.72}[rank]||0;
+  if(path.length===1)potential+=.12;
+  if(control)potential-=Math.min(.35,control*.12);
+  if(promoAttack)potential-=.55;
+  if(ekd<=1)potential-=.35;else if(ekd<=2)potential-=.20;else if(ekd<=3)potential-=.08;
+  if(fkd<=2)potential+=.10;
+  if(support)potential+=.06;
+  if(promoAttack&&!support&&fkd>2)potential=0;
+  potential=Math.max(0,Math.min(.95,potential));value=1+8*potential;if(value<1.15)value=1;
+  if(control)reasons.push("Enemy controls "+control+" advance square(s)");
+  if(promoAttack)reasons.push("Promotion square attacked");
+  if(ekd<=3)reasons.push("Enemy king near promotion square");
+  if(fkd<=2)reasons.push("Friendly king supports promotion");
+  if(support)reasons.push("Supported by a friendly piece");
+ }else if(!isPassed)reasons.push("Enemy pawn can challenge it");
+ if(blocker){value=1;reasons.push("Blockaded by enemy piece on "+square(...blocker))}
+ else if(ownBlock){value=1;reasons.push("Blocked by own piece on "+square(...ownBlock))}
+ if(!isPassed)value=1;
+ return {color,square:square(r,f),isPassed,value,reasons,assessment:!isPassed?"Not passed":blocker?"Blockaded":ownBlock?"Own piece blocks path":value===1?"Passed, containable":value<3?"Limited potential":value<6?"Meaningful threat":"Dangerous passer"};
+}
+function evaluate(fen){
+ const pos=parseFen(fen),pawns=[],fixed={w:0,b:0};
+ for(let r=0;r<8;r++)for(let f=0;f<8;f++){const p=pos.b[r][f];if(!p)continue;const c=sideOf(p),k=p.toLowerCase();if(k==="p")pawns.push(pawnValue(pos,r,f));else fixed[c]+=VALUES[k]}
+ const bonuses={w:0,b:0},notes={w:[],b:[]};
+ for(const c of ["w","b"]){const passed=pawns.filter(p=>p.color===c&&p.isPassed&&p.value>1.01);for(let i=0;i<passed.length;i++)for(let j=i+1;j<passed.length;j++){const a=passed[i],b=passed[j],fa=FILES.indexOf(a.square[0]),fb=FILES.indexOf(b.square[0]),ra=+a.square[1],rb=+b.square[1];if(Math.abs(fa-fb)===1&&Math.abs(ra-rb)<=1){bonuses[c]+=.25;notes[c].push(a.square+" + "+b.square+" connected passer bonus +0.25")}}}
+ const pawnTotals={w:pawns.filter(p=>p.color==="w").reduce((s,p)=>s+p.value,0),b:pawns.filter(p=>p.color==="b").reduce((s,p)=>s+p.value,0)};
+ const standard={w:fixed.w+pawnTotals.w-(pawnTotals.w-pawns.filter(p=>p.color==="w").length),b:fixed.b+pawnTotals.b-(pawnTotals.b-pawns.filter(p=>p.color==="b").length)};
+ // Standard count is independent of dynamic pawn premiums.
+ standard.w=fixed.w+pawns.filter(p=>p.color==="w").length;standard.b=fixed.b+pawns.filter(p=>p.color==="b").length;
+ const adjusted={w:fixed.w+pawnTotals.w+bonuses.w,b:fixed.b+pawnTotals.b+bonuses.b};
+ return {pos,pawns,fixed,bonuses,notes,standard,adjusted};
+}
+function advantage(x){const d=x.w-x.b;return (d>0?"White +":d<0?"Black +":"Equal ")+Math.abs(d).toFixed(2)}
+function renderBoard(fen){const b=parseFen(fen).b,el=document.getElementById("board");el.innerHTML="";for(let r=0;r<8;r++)for(let f=0;f<8;f++){const d=document.createElement("div");d.className="sq "+((r+f)%2?"dark":"light");d.textContent=GLYPHS[b[r][f]]||"";el.appendChild(d)}}
+function render(){
+ const s=states[index],e=evaluate(s.fen),std=e.standard.w-e.standard.b,adj=e.adjusted.w-e.adjusted.b;
+ renderBoard(s.fen);document.getElementById("ply").value=index;document.getElementById("plyText").textContent=index+" / "+(states.length-1);
+ document.getElementById("moveLabel").textContent=index===0?"Starting position":"After "+s.label;
+ document.getElementById("turnText").textContent=s.turn==="w"?"White to move":"Black to move";
+ const se=document.getElementById("standardScore"),ae=document.getElementById("adjustedScore");se.textContent=advantage(e.standard);ae.textContent=advantage(e.adjusted);se.className=std>0?"positive":std<0?"negative":"";ae.className=adj>0?"positive":adj<0?"negative":"";
+ document.getElementById("standardSide").textContent="White "+e.standard.w.toFixed(1)+" · Black "+e.standard.b.toFixed(1);
+ document.getElementById("adjustedSide").textContent="White "+e.adjusted.w.toFixed(2)+" · Black "+e.adjusted.b.toFixed(2);
+ const max=Math.max(e.standard.w,e.standard.b,e.adjusted.w,e.adjusted.b,1);document.getElementById("whiteBar").style.width=(e.adjusted.w/max/2*100)+"%";document.getElementById("blackBar").style.width=(e.adjusted.b/max/2*100)+"%";
+ document.getElementById("differenceNote").textContent="The adjusted score changes the standard White-minus-Black material difference by "+(adj-std>=0?"+":"")+(adj-std).toFixed(2)+" points. This difference comes only from pawn premiums and structure bonuses.";
+ document.getElementById("standardBreakdown").textContent="White: "+e.standard.w.toFixed(1)+" · Black: "+e.standard.b.toFixed(1)+". All pawns count as exactly 1.0.";
+ document.getElementById("adjustedBreakdown").textContent="Fixed pieces — White "+e.fixed.w.toFixed(1)+", Black "+e.fixed.b.toFixed(1)+". Pawn totals — White "+e.pawns.filter(p=>p.color==="w").reduce((a,p)=>a+p.value,0).toFixed(2)+", Black "+e.pawns.filter(p=>p.color==="b").reduce((a,p)=>a+p.value,0).toFixed(2)+". Structure — White +"+e.bonuses.w.toFixed(2)+", Black +"+e.bonuses.b.toFixed(2)+".";
+ const tbody=document.getElementById("pawnRows");tbody.innerHTML="";
+ e.pawns.sort((a,b)=>a.color.localeCompare(b.color)||a.square.localeCompare(b.square)).forEach(p=>{const tr=document.createElement("tr");[p.color==="w"?"White":"Black",p.square,p.isPassed?"Yes":"No","1.00",p.value.toFixed(2),p.assessment+(p.reasons.length?": "+p.reasons.join("; "):"")].forEach(v=>{const td=document.createElement("td");td.textContent=v;tr.appendChild(td)});tbody.appendChild(tr)});
+ document.getElementById("back").disabled=index===0;document.getElementById("start").disabled=index===0;document.getElementById("forward").disabled=index===states.length-1;document.getElementById("end").disabled=index===states.length-1;
+}
+function drawChart(){
+ const svg=document.getElementById("chart"),vals=states.map(s=>{const e=evaluate(s.fen);return [e.standard.w-e.standard.b,e.adjusted.w-e.adjusted.b]});
+ const max=Math.max(2,...vals.flat().map(Math.abs)),x=i=>30+(i/Math.max(1,vals.length-1))*850,y=v=>92-v/max*75;
+ let out='<line x1="30" y1="92" x2="880" y2="92" stroke="#526477"/><text x="5" y="14">White +</text><text x="5" y="184">Black +</text>';
+ for(const [n,color,dash] of [[0,"#e6dfce",""],[1,"#65d6a3","6 4"]]){const pts=vals.map((v,i)=>x(i)+","+y(v[n])).join(" ");out+='<polyline fill="none" stroke="'+color+'" stroke-width="2.5" '+(dash?'stroke-dasharray="'+dash+'"':'')+' points="'+pts+'"/>'}
+ out+='<text x="30" y="178">Start</text><text x="880" y="178" text-anchor="end">End</text>';svg.innerHTML=out;
+}
+function loadGame(){
+ try{
+  if(typeof Chess!=="function")throw Error("The PGN chess library did not load. Check your internet connection and refresh this page.");
+  game=new Chess();const raw=document.getElementById("pgn").value.trim();if(!raw)throw Error("Paste a PGN first.");
+  const ok=game.load_pgn(raw,{sloppy:true});if(!ok)throw Error("Could not read this PGN. Check the notation and try again.");
+  headers=game.header();const hist=game.history({verbose:true});const replay=new Chess();states=[{fen:replay.fen(),label:"",turn:replay.turn()}];
+  hist.forEach(m=>{replay.move(m);states.push({fen:replay.fen(),label:(m.color==="w"?m.move_number+". ":m.move_number+"... ")+m.san,turn:replay.turn()})});
+  index=0;document.getElementById("results").hidden=false;
+  document.getElementById("gameTitle").textContent=(headers.White||"White")+" vs "+(headers.Black||"Black")+(headers.Result?" · "+headers.Result:"");
+  document.getElementById("ply").max=states.length-1;document.getElementById("status").textContent="Loaded "+hist.length+" plies across "+(states.length)+" positions. Choose any point in the game.";
+  const rows=document.getElementById("moves");rows.innerHTML="";
+  for(let i=0;i<hist.length;i+=2){const tr=document.createElement("tr"),num=document.createElement("td");num.textContent=hist[i].move_number;tr.appendChild(num);for(const m of [hist[i],hist[i+1]]){const td=document.createElement("td");td.textContent=m?m.san:"—";tr.appendChild(td)}rows.appendChild(tr)}
+  render();drawChart();
+ }catch(err){document.getElementById("status").textContent=err.message;document.getElementById("status").className="status error"}
+}
+document.getElementById("load").addEventListener("click",loadGame);
+document.getElementById("example").addEventListener("click",()=>{document.getElementById("pgn").value=sample});
+document.getElementById("ply").addEventListener("input",e=>{index=Number(e.target.value);render()});
+document.getElementById("start").addEventListener("click",()=>{index=0;render()});
+document.getElementById("back").addEventListener("click",()=>{index=Math.max(0,index-1);render()});
+document.getElementById("forward").addEventListener("click",()=>{index=Math.min(states.length-1,index+1);render()});
+document.getElementById("end").addEventListener("click",()=>{index=states.length-1;render()});
+loadGame();
+</script></body></html>
