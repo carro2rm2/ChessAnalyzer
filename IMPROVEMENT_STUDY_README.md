@@ -24,7 +24,7 @@ The initial defaults are deliberately explicit and editable:
 - Both groups must have an earliest observed rapid rating at or below 800.
 - Improvers must have a current rapid rating of at least 1500 and a gain of at least 500 points.
 - Plateaued players must have a current rapid rating below 1000 and a gain of no more than 200 points.
-- Both groups must have at least 300 rated rapid games and 12 months between their first and last archived games.
+- Both groups must have at least 300 rated rapid games and activity in at least 12 distinct calendar months.
 
 The earliest available archived rating is an observed starting point, not necessarily the player's rating when the account was created. Players who do not meet either definition remain unclassified.
 
