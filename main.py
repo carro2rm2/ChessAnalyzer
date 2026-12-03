@@ -7,6 +7,7 @@ import queue
 
 from chess_data import fetch_games
 from analyzer import analyze_games
+from improvement_study import open_improvement_study
 
 
 class ChessAnalyzer:
@@ -43,7 +44,14 @@ class ChessAnalyzer:
             text="Chess.com Player Strength Analyzer"
         )
 
-        subtitle.pack(anchor="w", pady=(0, 15))
+        subtitle.pack(anchor="w", pady=(0, 10))
+
+        study_button = ttk.Button(
+            main,
+            text="Open Chess Improvement Study",
+            command=lambda: open_improvement_study(self.root)
+        )
+        study_button.pack(anchor="w", pady=(0, 8))
 
         search = ttk.LabelFrame(
             main,
