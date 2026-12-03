@@ -432,6 +432,17 @@ class ImprovementStudyWindow:
         self.export_button = ttk.Button(controls, text="Export results to CSV",
                                         command=self.export_csv, state="disabled")
         self.export_button.pack(side="left", padx=8)
+
+        engine_row = ttk.Frame(root)
+        engine_row.pack(fill="x", pady=(2, 6))
+        ttk.Label(engine_row, text="Optional Stockfish executable:").pack(side="left")
+        self.engine_path = tk.StringVar()
+        ttk.Entry(engine_row, textvariable=self.engine_path).pack(
+            side="left", fill="x", expand=True, padx=7
+        )
+        ttk.Button(engine_row, text="Browse", command=self.browse_engine).pack(side="left")
+        ttk.Label(root, text="Leave blank to skip blunder analysis. Install python-chess and select your Stockfish program to calculate engine-based blunders.").pack(anchor="w")
+
         self.status = tk.StringVar(value="Ready. Start with a small sample of usernames.")
         ttk.Label(root, textvariable=self.status).pack(anchor="w", pady=4)
 
@@ -496,11 +507,24 @@ class ImprovementStudyWindow:
         self.export_button.configure(state="disabled")
         self.status.set("Starting Chess.com data collection...")
         self._write("Collecting public rapid-game archives. This may take a while for accounts with long histories.\n")
-        thread = threading.Thread(target=self._worker, args=(names, settings), daemon=True)
+        thread = threading.Thread(
+            target=self._worker,
+            args=(names, settings, self.engine_path.get().strip()),
+            daemon=True
+        )
         thread.start()
         self.window.after(200, self._poll)
 
-    def _worker(self, names, settings):
+    def browse_engine(self):
+        path = filedialog.askopenfilename(
+            parent=self.window,
+            title="Select Stockfish executable",
+            filetypes=[("Programs", "*.exe"), ("All files", "*.*")]
+        )
+        if path:
+            self.engine_path.set(path)
+
+    def _worker(self, names, settings, engine_path):
         results = []
         errors = []
         def progress(message):
@@ -535,6 +559,15 @@ class ImprovementStudyWindow:
                 player["band_pgn_metrics"], player["pgn_warning"] = _pgn_basic_metrics(
                     band_games[-30:]
                 )
+                player["engine_metrics"] = None
+                player["engine_error"] = ""
+                if engine_path and band_games:
+                    try:
+                        player["engine_metrics"] = analyze_stockfish(
+                            band_games, engine_path, max_games=20, progress=progress
+                        )
+                    except Exception as engine_error:
+                        player["engine_error"] = str(engine_error)
                 results.append(player)
             except Exception as error:
                 errors.append(f"{username}: {error}")
@@ -614,6 +647,11 @@ class ImprovementStudyWindow:
                 lines.append(f"  Average plies per game (PGN sample)   {statistics.mean(x['avg_plies'] for x in pgn_stats):.1f}")
                 lines.append(f"  Average captures per game             {statistics.mean(x['avg_captures'] for x in pgn_stats):.1f}")
                 lines.append(f"  Average checks per game                {statistics.mean(x['avg_checks'] for x in pgn_stats):.1f}")
+            engine_stats = [p["engine_metrics"] for p in members if p.get("engine_metrics")]
+            if engine_stats:
+                lines.append(f"  Engine blunders / 100 own moves        {statistics.mean(x['blunders_per_100'] for x in engine_stats):.2f}")
+                lines.append(f"  Mean centipawn loss                    {statistics.mean(x['mean_cp_loss'] for x in engine_stats):.1f}")
+                lines.append(f"  Games engine-analyzed                  {sum(x['games_engine_analyzed'] for x in engine_stats)}")
             lines.append("")
 
         lines.extend([
@@ -662,12 +700,21 @@ class ImprovementStudyWindow:
             "first_rating", "current_rating", "rating_gain",
             "game_count", "months_active", "score_pct",
             "average_opponent", "rating_volatility",
-            "band_game_count", "band_score_pct", "band_avg_opponent"
+            "band_game_count", "band_score_pct", "band_avg_opponent",
+            "engine_blunders_per_100", "engine_mean_cp_loss", "engine_games_analyzed"
         ]
         with open(path, "w", newline="", encoding="utf-8-sig") as f:
             writer = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
             writer.writeheader()
-            writer.writerows(self.results)
+            export_rows = []
+            for player in self.results:
+                row = dict(player)
+                engine = player.get("engine_metrics") or {}
+                row["engine_blunders_per_100"] = engine.get("blunders_per_100")
+                row["engine_mean_cp_loss"] = engine.get("mean_cp_loss")
+                row["engine_games_analyzed"] = engine.get("games_engine_analyzed")
+                export_rows.append(row)
+            writer.writerows(export_rows)
         messagebox.showinfo("Export complete", f"Saved results to:\n{path}")
 
 
