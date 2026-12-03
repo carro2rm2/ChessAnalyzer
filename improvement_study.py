@@ -131,7 +131,7 @@ def fetch_player_history(username, months=0, progress=None):
         if progress:
             progress(f"{actual}: downloading archive {number}/{total_archives}")
         archive = _request_json(archive_url, cache, "archive:" + archive_url,
-                                permanent=True)
+                                permanent=False)
         for game in archive.get("games", []):
             if not isinstance(game, dict):
                 continue
@@ -573,23 +573,6 @@ class ImprovementStudyWindow:
                 errors.append(f"{username}: {error}")
 
         self.queue.append(("done", results, errors, settings))
-
-    def _poll(self):
-        try:
-            while self.queue:
-                item = self.queue.pop(0)
-                if item[0] == "progress":
-                    self.status.set(item[1])
-        except Exception:
-            pass
-
-        if self.queue:
-            self.window.after(200, self._poll)
-            return
-
-        # The worker's done event may arrive after this poll; continue while active.
-        if self.running:
-            self.window.after(250, self._poll)
 
     def _finish(self, results, errors, settings):
         self.running = False
