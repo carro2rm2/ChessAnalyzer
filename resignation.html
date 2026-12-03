@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Resignation & Survival Analyzer · ChessAnalyzer</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:26px 15px;background:#101820;color:#f1f5f9;font-family:Arial,sans-serif}.container{max-width:850px;margin:auto}a{color:#76baff}h1{font-size:30px;margin:8px 0}.sub,.note,.muted{color:#aab7c4;line-height:1.55;font-size:13px}.panel{background:#1c2935;border:1px solid #344454;border-radius:12px;padding:20px;margin:17px 0}label{display:block;color:#c7d3df;font-size:14px;margin:10px 0 5px}input,select,textarea{width:100%;padding:12px;border:1px solid #526477;border-radius:7px;background:#101820;color:#fff;font-size:15px}textarea{min-height:76px;font-family:Consolas,monospace;resize:vertical}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.metric{background:#263747;border-radius:9px;padding:14px;text-align:center}.metric small{display:block;color:#b8c7d5;margin-bottom:7px}.metric strong{font-size:25px}.bar{height:13px;border-radius:8px;background:#344454;overflow:hidden;margin:10px 0}.bar span{display:block;height:100%;width:50%;background:#65d6a3}.button{width:100%;padding:14px;border:0;border-radius:7px;background:#16a36a;color:white;font-size:16px;font-weight:bold;cursor:pointer;margin-top:14px}.component{display:grid;grid-template-columns:1fr auto;gap:8px;padding:9px 0;border-bottom:1px solid #344454}.component:last-child{border:0}.tag{font-size:12px;color:#f3bd63}.result{font-size:17px;font-weight:bold;margin:10px 0}.good{color:#65d6a3}.warn{color:#f3bd63}.bad{color:#ff8585}.small{font-size:12px;color:#aab7c4}@media(max-width:560px){.grid,.three{grid-template-columns:1fr 1fr}.panel{padding:15px}.metric strong{font-size:21px}}
+</style>
+</head>
+<body><main class="container">
+<p><a href="index.html">← ChessAnalyzer home</a></p>
+<h1>♟ Resignation & Survival Analyzer</h1>
+<p class="sub">Experimental first version · A local heuristic, not Stockfish. Estimate the board position, then factor in clocks and ratings before deciding whether to keep playing.</p>
+
+<section class="panel">
+<h2>1. Position</h2>
+<label for="fen">FEN position</label>
+<textarea id="fen">rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1</textarea>
+<p class="note">Paste a FEN from a game analysis board. FEN describes the board, side to move, castling rights and move counters; it does not contain clock times.</p>
+<div class="grid">
+<div><label for="side">You are playing</label><select id="side"><option value="w">White</option><option value="b">Black</option></select></div>
+<div><label for="ratingYou">Your rating</label><input id="ratingYou" type="number" min="100" max="3000" value="650"></div>
+<div><label for="ratingOpp">Opponent rating</label><input id="ratingOpp" type="number" min="100" max="3000" value="650"></div>
+</div>
+</section>
+
+<section class="panel">
+<h2>2. Clock situation</h2>
+<p class="note">Enter the time currently showing on each player's clock. Use mm:ss (or h:mm:ss). Increment is the seconds added after each move.</p>
+<div class="grid">
+<div><label for="clockYou">Your remaining time</label><input id="clockYou" value="08:42" placeholder="08:42"></div>
+<div><label for="clockOpp">Opponent remaining time</label><input id="clockOpp" value="02:15" placeholder="02:15"></div>
+<div><label for="increment">Increment (seconds)</label><input id="increment" type="number" min="0" max="180" value="10"></div>
+<div><label for="complexity">Position complexity</label><select id="complexity"><option value="0">Quiet / few forcing moves</option><option value="1" selected>Normal middlegame</option><option value="2">Tactical / many threats</option></select></div>
+</div>
+<button class="button" id="analyze">Analyze position & survival</button>
+<p id="error" class="note bad" aria-live="polite"></p>
+</section>
+
+<section class="panel" id="output" hidden>
+<h2>3. Assessment</h2>
+<div class="three">
+<div class="metric"><small>Board position</small><strong id="positionScore">—</strong></div>
+<div class="metric"><small>Survival score</small><strong id="survivalScore">—</strong></div>
+<div class="metric"><small>Clock advantage</small><strong id="clockAdvantage">—</strong></div>
+</div>
+<div class="bar"><span id="survivalBar"></span></div>
+<p class="small">Survival score is a rough practical heuristic, not a measured win probability. Higher is better for you.</p>
+<p class="result" id="recommendation"></p>
+<p id="explanation" class="note"></p>
+<h3>Position breakdown</h3>
+<div id="breakdown"></div>
+<p class="note" id="caveat"></p>
+</section>
+<footer class="muted">ChessAnalyzer · Experimental heuristic v1 · No engine, API, or external library required.</footer>
+</main>
+<script>
+const VALUES={p:1,n:3.1,b:3.25,r:5,q:9,k:0};
+const inside=(r,c)=>r>=0&&r<8&&c>=0&&c<8;
+function parseFen(fen){
+ const parts=fen.trim().split(/\s+/);if(parts.length<4)throw Error("FEN needs at least four fields.");
+ const rows=parts[0].split("/");if(rows.length!==8)throw Error("FEN must contain eight ranks.");
+ const b=Array.from({length:8},()=>Array(8).fill(null));
+ rows.forEach((row,r)=>{let c=0;for(const ch of row){if(/[1-8]/.test(ch))c+=Number(ch);else if(/[prnbqkPRNBQK]/.test(ch)&&c<8)b[r][c++]=ch;else throw Error("Invalid piece placement in FEN.");}if(c!==8)throw Error("Each FEN rank must describe exactly eight squares.");});
+ if(!/^[wb]$/.test(parts[1]))throw Error("Invalid side-to-move field.");
+ for(const color of ["w","b"])if(b.flat().filter(p=>p&&(color==="w"?p===p.toUpperCase():p===p.toLowerCase())&&p.toLowerCase()==="k").length!==1)throw Error("FEN must contain exactly one king of each color.");
+ return {b,turn:parts[1]};
+}
+function color(p){return !p?null:p===p.toUpperCase()?"w":"b";}
+function attacked(b,r,c,by){
+ for(let rr=0;rr<8;rr++)for(let cc=0;cc<8;cc++){const p=b[rr][cc];if(!p||color(p)!==by)continue;const t=p.toLowerCase(),dr=r-rr,dc=c-cc;
+ if(t==="p"&&dr===(by==="w"?-1:1)&&Math.abs(dc)===1)return true;
+ if(t==="n"&&Math.abs(dr)*Math.abs(dc)===2&&Math.abs(dr)+Math.abs(dc)===3)return true;
+ if(t==="k"&&Math.max(Math.abs(dr),Math.abs(dc))===1)return true;
+ if((t==="b"||t==="q")&&Math.abs(dr)===Math.abs(dc)&&dr!==0||(t==="r"||t==="q")&&(dr===0||dc===0)&&(dr!==0||dc!==0)){
+  const sr=Math.sign(dr),sc=Math.sign(dc);let x=rr+sr,y=cc+sc,clear=true;while(x!==r||y!==c){if(b[x][y]){clear=false;break;}x+=sr;y+=sc;}if(clear)return true;
+ }
+ }return false;
+}
+function mobility(b,r,c,p){
+ const t=p.toLowerCase(),dirs=t==="n"?[[2,1],[2,-1],[-2,1],[-2,-1],[1,2],[1,-2],[-1,2],[-1,-2]]:t==="b"?[[1,1],[1,-1],[-1,1],[-1,-1]]:t==="r"?[[1,0],[-1,0],[0,1],[0,-1]]:t==="q"?[[1,1],[1,-1],[-1,1],[-1,-1],[1,0],[-1,0],[0,1],[0,-1]]:[[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
+ let count=0;for(const [dr,dc] of dirs){let x=r+dr,y=c+dc;while(inside(x,y)){if(color(b[x][y])===color(p))break;count++;if(b[x][y]||t==="n"||t==="k")break;x+=dr;y+=dc;}}return count;
+}
+function evaluate(pos){
+ const b=pos.b,terms={material:0,king:0,activity:0,pawns:0,tactics:0};let pieces={w:[],b:[]},pawns={w:[],b:[]};
+ for(let r=0;r<8;r++)for(let c=0;c<8;c++){const p=b[r][c];if(!p)continue;const s=color(p),t=p.toLowerCase();pieces[s].push({r,c,p,t});if(t==="p")pawns[s].push({r,c});if(t!=="k")terms.material+=(s==="w"?1:-1)*VALUES[t];}
+ // King safety: immediate enemy attacks on king and adjacent squares, plus a modest pawn-shield check.
+ for(const s of ["w","b"]){const k=pieces[s].find(x=>x.t==="k"),enemy=s==="w"?"b":"w";let danger=0;for(let dr=-1;dr<=1;dr++)for(let dc=-1;dc<=1;dc++){const r=k.r+dr,c=k.c+dc;if(inside(r,c)&&attacked(b,r,c,enemy))danger+=dr===0&&dc===0?1.6:.35;}
+  const forward=s==="w"?-1:1;let shield=0;for(let dc=-1;dc<=1;dc++){const r=k.r+forward,c=k.c+dc;if(inside(r,c)&&b[r][c]&&color(b[r][c])===s&&b[r][c].toLowerCase()==="p")shield+=.12;}
+  terms.king+=(s==="w"?-1:1)*(danger-shield);
+ }
+ // Activity: compare legal-looking mobility for minor/major pieces, excluding kings and pawns.
+ for(const s of ["w","b"])for(const x of pieces[s])if(["n","b","r","q"].includes(x.t)){const m=mobility(b,x.r,x.c,x.p);terms.activity+=(s==="w"?1:-1)*Math.min(m,12)*({n:.035,b:.03,r:.018,q:.012}[x.t]);}
+ // Pawn structure: passed pawns, isolated pawns and doubled pawns.
+ for(const s of ["w","b"]){const other=s==="w"?"b":"w",list=pawns[s];for(const p of list){const isolated=!list.some(q=>Math.abs(q.c-p.c)===1);if(isolated)terms.pawns+=(s==="w"?-1:1)*.18;
+   const doubled=list.filter(q=>q.c===p.c).length>1;if(doubled)terms.pawns+=(s==="w"?-1:1)*.10;
+   const passed=!pawns[other].some(q=>Math.abs(q.c-p.c)<=1&&(s==="w"?q.r<p.r:q.r>p.r));if(passed){const advance=s==="w"?6-p.r:p.r-1;terms.pawns+=(s==="w"?1:-1)*(.18+Math.max(0,advance)*.10);}
+  }}
+ // Tactical pressure: hanging non-king pieces; only count when attacked and not adequately defended.
+ for(const s of ["w","b"])for(const x of pieces[s])if(x.t!=="k"&&attacked(b,x.r,x.c,s==="w"?"b":"w")){const defended=attacked(b,x.r,x.c,s);const penalty=Math.min(.65,VALUES[x.t]*.10)*(defended?.35:1);terms.tactics+=(s==="w"?-1:1)*penalty;}
+ const positional=terms.king+terms.activity+terms.pawns+terms.tactics;
+ const whiteEdge=terms.material+positional;
+ return {terms,whiteEdge,whiteMobility:pieces.w.filter(x=>x.t!=="p"&&x.t!=="k").reduce((a,x)=>a+mobility(b,x.r,x.c,x.p),0),blackMobility:pieces.b.filter(x=>x.t!=="p"&&x.t!=="k").reduce((a,x)=>a+mobility(b,x.r,x.c,x.p),0)};
+}
+function parseClock(value){const p=value.trim().split(":").map(Number);if(!p.length||p.some(n=>!Number.isFinite(n)||n<0))throw Error("Enter clock times as mm:ss or h:mm:ss.");if(p.length===2)return p[0]*60+p[1];if(p.length===3)return p[0]*3600+p[1]*60+p[2];throw Error("Clock format must be mm:ss or h:mm:ss.");}
+function clamp(x,a,b){return Math.max(a,Math.min(b,x));}
+function analyze(){
+ const err=document.getElementById("error");err.textContent="";
+ try{
+  const pos=parseFen(document.getElementById("fen").value),side=document.getElementById("side").value;
+  const you=parseClock(document.getElementById("clockYou").value),opp=parseClock(document.getElementById("clockOpp").value),inc=clamp(Number(document.getElementById("increment").value)||0,0,180),complexity=Number(document.getElementById("complexity").value);
+  const ry=Number(document.getElementById("ratingYou").value)||650,ro=Number(document.getElementById("ratingOpp").value)||650;
+  const ev=evaluate(pos),sign=side==="w"?1:-1,edge=ev.whiteEdge*sign,disadvantage=Math.max(0,-edge);
+  // The displayed score is a heuristic pawn-equivalent, not centipawns or a Stockfish evaluation.
+  const posScore=clamp(Math.round(50+edge*7),0,100);
+  const timeDiff=you-opp,clockRatio=(you+inc)/(opp+inc+1);
+  const clockFactor=clamp(Math.log(clockRatio)/Math.log(4),-1,1);
+  const ratingFactor=clamp((ro-ry)/500,-1,1);
+  const clockContribution=clockFactor*18,ratingContribution=ratingFactor*10;
+  const survival=clamp(Math.round(76-disadvantage*9+clockContribution+ratingContribution-complexity*5),0,100);
+  const output=document.getElementById("output");output.hidden=false;
+  document.getElementById("positionScore").textContent=posScore+"/100";
+  document.getElementById("survivalScore").textContent=survival+"/100";
+  document.getElementById("clockAdvantage").textContent=(timeDiff>=0?"+":"")+Math.round(timeDiff/60*10)/10+" min";
+  document.getElementById("survivalBar").style.width=survival+"%";
+  document.getElementById("survivalBar").style.background=survival>=55?"#65d6a3":survival>=30?"#f3bd63":"#ff8585";
+  let rec,cls;if(disadvantage<1.2){rec="Keep playing — the position is close enough.";cls="good";}
+  else if(survival>=55){rec="Keep playing — you have practical chances.";cls="good";}
+  else if(survival>=30){rec="Difficult, but don't resign automatically.";cls="warn";}
+  else{rec="Very difficult — consider resigning only if the opponent's win is straightforward.";cls="bad";}
+  document.getElementById("recommendation").textContent=rec;document.getElementById("recommendation").className="result "+cls;
+  const labels={material:"Material balance",king:"King safety",activity:"Piece activity",pawns:"Pawn structure",tactics:"Tactical pressure"};
+  const breakdown=document.getElementById("breakdown");breakdown.innerHTML="";
+  for(const [key,label] of Object.entries(labels)){const row=document.createElement("div");row.className="component";const name=document.createElement("span");name.textContent=label;const val=document.createElement("strong");const n=ev.terms[key]*sign;val.textContent=(n>0?"+":"")+n.toFixed(2);val.className=n>0?"good":n<0?"bad":"muted";row.append(name,val);breakdown.appendChild(row);}
+  const edgeText=(edge>0?"+":"")+edge.toFixed(1);
+  document.getElementById("explanation").textContent="Your side's estimated heuristic edge: "+edgeText+" pawn-equivalents. This is assembled from material plus small positional adjustments; it is not Stockfish centipawns and is not calibrated to game-winning percentages. Clock ratio: "+clockRatio.toFixed(2)+"; opponent rating difference: "+(ro-ry>=0?"+":"")+(ro-ry)+".";
+  document.getElementById("caveat").textContent="Important limitations: this first version uses a static FEN and approximate attack/mobility rules. It does not search future moves, verify legal move sequences, detect forced mates, or know whether an attacked piece can safely move. The score should be treated as an experiment—not a reason to resign by itself. Increment is included as a small clock buffer, but future time trouble and move complexity are not modeled.";
+ }catch(e){err.textContent=e.message;document.getElementById("output").hidden=true;}
+}
+document.getElementById("analyze").addEventListener("click",analyze);
+</script></body></html>
