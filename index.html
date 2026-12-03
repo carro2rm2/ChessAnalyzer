@@ -1752,7 +1752,7 @@ function studyCacheSet(key,data) {
 async function studyGetJson(url) {
     const cached=studyCacheGet(url); if(cached) return cached;
     const response=await fetch(url,{headers:{"Accept":"application/json"}});
-    if(response.status===404) throw new Error("Public profile or archive not found (404).");
+    if(response.status===404) throw new Error("HTTP 404 for "+url+". The profile or one of its public archive endpoints was not found.");
     if(response.status===429) throw new Error("Chess.com rate-limited the requests (429). Wait a few minutes and retry.");
     if(!response.ok) throw new Error("Chess.com returned HTTP "+response.status+".");
     const data=await response.json(); studyCacheSet(url,data); return data;
@@ -1770,15 +1770,20 @@ function studyPgnMetrics(pgn) {
 async function studyFetchPlayer(username,group,onProgress) {
     const clean=username.trim(), key=encodeURIComponent(clean.toLowerCase());
     onProgress("Loading "+clean+" profile, stats, and archive list…");
-    const [profile,stats,archiveData]=await Promise.all([
+    let profile,stats,archiveData;
+    try {
+    [profile,stats,archiveData]=await Promise.all([
         studyGetJson("https://api.chess.com/pub/player/"+key),
         studyGetJson("https://api.chess.com/pub/player/"+key+"/stats"),
         studyGetJson("https://api.chess.com/pub/player/"+key+"/games/archives")
     ]);
+    } catch(error) { throw new Error("Could not load "+clean+": "+error.message); }
     const byClass={bullet:[],blitz:[],rapid:[]}, archives=archiveData.archives||[];
     for(let i=0;i<archives.length;i++) {
         onProgress(clean+": downloading archive "+(i+1)+" of "+archives.length+"…");
-        const month=await studyGetJson(archives[i]);
+        let month;
+        try { month=await studyGetJson(archives[i]); }
+        catch(error) { throw new Error("Could not load "+clean+" archive "+archives[i]+": "+error.message); }
         for(const game of (month.games||[])) {
             const tc=game.time_class;
             if(!STUDY_TIME_CLASSES.includes(tc)||game.rated===false||game.rules!=="chess") continue;
@@ -1883,17 +1888,19 @@ async function runImprovementStudy() {
     const seen=new Set(); for(const p of people){const k=p.username.toLowerCase();if(seen.has(k)){studyStatus("A username appears more than once: "+p.username,true);return;}seen.add(k);}
     const btn=document.getElementById("runStudyBtn");btn.disabled=true;document.getElementById("exportStudyBtn").disabled=true;
     document.getElementById("studyResults").style.display="none";improvementStudyResults=[];
+    const failures=[];
     try {
         for(let i=0;i<people.length;i++){
             const p=people[i];
-            const rows=await studyFetchPlayer(p.username,p.group,msg=>studyStatus("Player "+(i+1)+"/"+people.length+" — "+msg));
-            improvementStudyResults.push(...rows);
+            try {
+                const rows=await studyFetchPlayer(p.username,p.group,msg=>studyStatus("Player "+(i+1)+"/"+people.length+" — "+msg));
+                improvementStudyResults.push(...rows);
+            } catch(error) { failures.push(p.username+": "+error.message); }
         }
-        studyRender(low,high);
-        studyStatus("Complete: analyzed "+people.length+" players across bullet, blitz, and rapid. Cached public data will be reused for 12 hours.");
-    } catch(error) {
-        studyStatus("Study stopped: "+error.message+" Players completed: "+new Set(improvementStudyResults.map(p=>p.username)).size+". Fix the issue and run again; downloaded data is cached.",true);
         if(improvementStudyResults.length) studyRender(low,high);
+        if(failures.length) studyStatus("Finished with "+failures.length+" player(s) unavailable. "+failures.join(" | ")+". Results for successful players are shown below; correct the username or retry later.",true);
+        else studyStatus("Complete: analyzed all "+people.length+" players across bullet, blitz, and rapid. Cached public data will be reused for 12 hours.");
+        if(!improvementStudyResults.length) studyStatus("No players could be analyzed. "+failures.join(" | "),true);
     } finally {btn.disabled=false;}
 }
 function exportImprovementStudy() {
