@@ -357,8 +357,11 @@ def analyze_stockfish(games, engine_path, max_games=20, seconds_per_move=0.04,
             own_moves = 0
             losses = []
             blunders = 0
+            blunder_pieces = {}
             for move in game.mainline_moves():
                 mover = board.turn
+                moved_piece = board.piece_at(move.from_square)
+                piece_symbol = moved_piece.symbol().upper() if moved_piece else "?"
                 before = engine.analyse(board, chess.engine.Limit(time=seconds_per_move))["score"].pov(mover).score(mate_score=10000)
                 board.push(move)
                 after = engine.analyse(board, chess.engine.Limit(time=seconds_per_move))["score"].pov(mover).score(mate_score=10000)
@@ -368,11 +371,13 @@ def analyze_stockfish(games, engine_path, max_games=20, seconds_per_move=0.04,
                     losses.append(loss)
                     if loss >= 200:
                         blunders += 1
+                        blunder_pieces[piece_symbol] = blunder_pieces.get(piece_symbol, 0) + 1
             if own_moves:
                 records.append({
                     "own_moves": own_moves,
                     "blunders": blunders,
-                    "cp_loss": statistics.mean(losses) if losses else 0
+                    "cp_loss": statistics.mean(losses) if losses else 0,
+                    "blunder_pieces": blunder_pieces
                 })
     finally:
         engine.quit()
@@ -386,7 +391,11 @@ def analyze_stockfish(games, engine_path, max_games=20, seconds_per_move=0.04,
         "own_moves": total_moves,
         "blunders": total_blunders,
         "blunders_per_100": 100 * total_blunders / total_moves,
-        "mean_cp_loss": statistics.mean(r["cp_loss"] for r in records)
+        "mean_cp_loss": statistics.mean(r["cp_loss"] for r in records),
+        "blunder_pieces": {
+            piece: sum(r["blunder_pieces"].get(piece, 0) for r in records)
+            for piece in ("P", "N", "B", "R", "Q", "K")
+        }
     }
 
 
@@ -673,6 +682,15 @@ class ImprovementStudyWindow:
                 lines.append(f"  Engine blunders / 100 own moves        {statistics.mean(x['blunders_per_100'] for x in engine_stats):.2f}")
                 lines.append(f"  Mean centipawn loss                    {statistics.mean(x['mean_cp_loss'] for x in engine_stats):.1f}")
                 lines.append(f"  Games engine-analyzed                  {sum(x['games_engine_analyzed'] for x in engine_stats)}")
+                piece_totals = {
+                    piece: sum(x["blunder_pieces"].get(piece, 0) for x in engine_stats)
+                    for piece in ("P", "N", "B", "R", "Q", "K")
+                }
+                piece_text = ", ".join(
+                    f"{piece}: {count}" for piece, count in piece_totals.items() if count
+                )
+                if piece_text:
+                    lines.append(f"  Blunders by moved piece                 {piece_text}")
             lines.append("")
 
         lines.extend([
