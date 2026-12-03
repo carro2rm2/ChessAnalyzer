@@ -172,7 +172,7 @@ footer { text-align: center; color: #8293a3; font-size: 12px; margin: 25px 0; }
 
 <div class="panel improvement-study" id="improvementStudy">
     <h2>Improvement Study · Experimental</h2>
-    <p class="review-note">Compare players who made substantial rating gains with players who plateaued. This study uses public rated rapid-game archives and compares each player's games in the same rating range.</p>
+    <p class="review-note">Analyze all three Chess.com live time classes—bullet, blitz, and rapid. Every statistic and comparison is calculated separately within its own time class; ratings from different formats are never combined.</p>
     <div class="study-groups">
         <div>
             <label for="studyImprovers"><strong>Improver group</strong> (one username per line)</label>
@@ -197,15 +197,11 @@ leonidisao</textarea>
     </div>
     <p id="studyStatus" class="status">Ready. The six usernames are prefilled.</p>
     <div id="studyResults" class="study-results">
-        <h3>Group comparison</h3>
-        <div class="study-table-wrap"><table class="study-table"><thead><tr><th>Measure</th><th>Improvers</th><th>Plateau group</th></tr></thead><tbody id="studySummaryRows"></tbody></table></div>
-        <h3 class="study-group-heading">Individual players</h3>
-        <div class="study-table-wrap"><table class="study-table"><thead><tr><th>Player</th><th>Group</th><th>First observed rating</th><th>Current rapid</th><th>Rating gain</th><th>Rapid games</th><th>Active months</th></tr></thead><tbody id="studyCareerRows"></tbody></table></div>
-        <h3 class="study-group-heading">Games played inside the selected rating band</h3>
-        <div class="study-table-wrap"><table class="study-table"><thead><tr><th>Player</th><th>Band games</th><th>Score</th><th>Avg opponent</th><th>Avg captures/game</th><th>Avg checks/game</th><th>Avg plies/game</th></tr></thead><tbody id="studyBandRows"></tbody></table></div>
+        <p class="study-note"><strong>Comparison rule:</strong> Bullet is compared only with bullet, blitz only with blitz, and rapid only with rapid. The selected rating band is applied independently to each format's own rating history.</p>
+        <div id="studyClassResults"></div>
         <p id="studyLimitations" class="study-note"></p>
     </div>
-    <p class="study-note">This is an observational sample, not proof that any one habit causes improvement. The earliest archived game is not necessarily the account's starting rating. The browser version measures public archive and PGN patterns; engine-based blunders and reliable clock management require extra analysis and are not inferred when the data is absent.</p>
+    <p class="study-note">This is an observational sample, not proof that any one habit causes improvement. Earliest archived ratings are not necessarily true starting ratings. PGN move counts are descriptive only—not blunder rates. Engine-based blunders and reliable clock-management statistics require separate analysis.</p>
 </div>
 
 
@@ -1732,187 +1728,181 @@ function displayResults(username, games, timeClass, allTimeGames = games) {
     buildStretchComparison(games);
 }
 
-/* Browser-based improvement study. Chess.com PubAPI is public and read-only. */
+/* Browser-based improvement study. All comparisons are stratified by Chess.com time_class. */
 let improvementStudyResults = [];
 const STUDY_CACHE_PREFIX = "chessAnalyzerStudy_";
 const STUDY_CACHE_TTL = 12 * 60 * 60 * 1000;
+const STUDY_TIME_CLASSES = ["bullet", "blitz", "rapid"];
+const STUDY_CLASS_LABELS = {bullet:"Bullet", blitz:"Blitz", rapid:"Rapid"};
 
 function studyStatus(message, isError=false) {
-    const el = document.getElementById("studyStatus");
-    el.textContent = message;
-    el.className = isError ? "status error" : "status";
+    const el=document.getElementById("studyStatus");
+    el.textContent=message; el.className=isError?"status error":"status";
 }
 function studyCacheGet(key) {
     try {
-        const item = JSON.parse(localStorage.getItem(STUDY_CACHE_PREFIX + key) || "null");
-        if (item && Date.now() - item.saved < STUDY_CACHE_TTL) return item.data;
+        const item=JSON.parse(localStorage.getItem(STUDY_CACHE_PREFIX+key)||"null");
+        if(item && Date.now()-item.saved<STUDY_CACHE_TTL) return item.data;
     } catch(e) {}
     return null;
 }
-function studyCacheSet(key, data) {
-    try { localStorage.setItem(STUDY_CACHE_PREFIX + key, JSON.stringify({saved:Date.now(),data})); } catch(e) {}
+function studyCacheSet(key,data) {
+    try { localStorage.setItem(STUDY_CACHE_PREFIX+key,JSON.stringify({saved:Date.now(),data})); } catch(e) {}
 }
 async function studyGetJson(url) {
-    const cached = studyCacheGet(url);
-    if (cached) return cached;
-    const response = await fetch(url, {headers:{"Accept":"application/json"}});
-    if (response.status === 404) throw new Error("Public profile or archive not found (404).");
-    if (response.status === 429) throw new Error("Chess.com rate-limited the requests (429). Wait a few minutes and retry.");
-    if (!response.ok) throw new Error("Chess.com returned HTTP " + response.status + ".");
-    const data = await response.json();
-    studyCacheSet(url, data);
-    return data;
+    const cached=studyCacheGet(url); if(cached) return cached;
+    const response=await fetch(url,{headers:{"Accept":"application/json"}});
+    if(response.status===404) throw new Error("Public profile or archive not found (404).");
+    if(response.status===429) throw new Error("Chess.com rate-limited the requests (429). Wait a few minutes and retry.");
+    if(!response.ok) throw new Error("Chess.com returned HTTP "+response.status+".");
+    const data=await response.json(); studyCacheSet(url,data); return data;
 }
 function studyPgnMetrics(pgn) {
-    if (!pgn) return {plies:0,captures:0,checks:0};
-    let text = pgn.replace(/\[.*?\]\s*/gs," ").replace(/\{[^}]*\}/g," ").replace(/\([^)]*\)/g," ");
-    text = text.replace(/;[^\n]*/g," ").replace(/\$\d+/g," ");
-    const tokens = text.split(/\s+/).filter(Boolean).filter(t =>
+    if(!pgn) return {plies:0,captures:0,checks:0};
+    let text=pgn.replace(/\[.*?\]\s*/gs," ").replace(/\{[^}]*\}/g," ").replace(/\([^)]*\)/g," ");
+    text=text.replace(/;[^\n]*/g," ").replace(/\$\d+/g," ");
+    const tokens=text.split(/\s+/).filter(Boolean).filter(t=>
         !/^\d+\.{1,3}$/.test(t) && !/^\d+\.+/.test(t) &&
-        !/^(1-0|0-1|1\/2-1\/2|\*)$/.test(t) && !/^\.{3}$/.test(t)
-    );
-    const san = tokens.filter(t => /^[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=?[QRBN])?[+#]?$/.test(t) || /^O-O(-O)?[+#]?$/.test(t));
+        !/^(1-0|0-1|1\/2-1\/2|\*)$/.test(t) && !/^\.{3}$/.test(t));
+    const san=tokens.filter(t=>/^[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=?[QRBN])?[+#]?$/.test(t)||/^O-O(-O)?[+#]?$/.test(t));
     return {plies:san.length,captures:san.filter(t=>t.includes("x")).length,checks:san.filter(t=>/[+#]/.test(t)).length};
 }
-async function studyFetchPlayer(username, group, low, high, onProgress) {
-    const clean = username.trim();
-    const key = encodeURIComponent(clean.toLowerCase());
-    onProgress("Loading " + clean + " profile and rapid-game archive list…");
-    const [profile, stats, archiveData] = await Promise.all([
-        studyGetJson("https://api.chess.com/pub/player/" + key),
-        studyGetJson("https://api.chess.com/pub/player/" + key + "/stats"),
-        studyGetJson("https://api.chess.com/pub/player/" + key + "/games/archives")
+async function studyFetchPlayer(username,group,onProgress) {
+    const clean=username.trim(), key=encodeURIComponent(clean.toLowerCase());
+    onProgress("Loading "+clean+" profile, stats, and archive list…");
+    const [profile,stats,archiveData]=await Promise.all([
+        studyGetJson("https://api.chess.com/pub/player/"+key),
+        studyGetJson("https://api.chess.com/pub/player/"+key+"/stats"),
+        studyGetJson("https://api.chess.com/pub/player/"+key+"/games/archives")
     ]);
-    const archives = archiveData.archives || [];
-    const games = [];
-    for (let i=0; i<archives.length; i++) {
-        onProgress(clean + ": downloading archive " + (i+1) + " of " + archives.length + "…");
-        const month = await studyGetJson(archives[i]);
-        for (const game of (month.games || [])) {
-            if (game.time_class !== "rapid" || game.rated === false || game.rules !== "chess") continue;
-            const white = game.white || {}, black = game.black || {};
-            const actual = String(profile.username || clean).toLowerCase();
-            const isWhite = String(white.username || "").toLowerCase() === actual;
-            const isBlack = String(black.username || "").toLowerCase() === actual;
-            if (!isWhite && !isBlack) continue;
-            const me = isWhite ? white : black;
-            const opponent = isWhite ? black : white;
-            let score = null;
-            if (me.result === "win") score = 1;
-            else if (["agreed","repetition","stalemate","insufficient","50move","timevsinsufficient"].includes(me.result)) score = 0.5;
-            else if (["checkmated","resigned","timeout","lose"].includes(me.result)) score = 0;
-            if (score === null) continue;
-            const metrics = studyPgnMetrics(game.pgn || "");
-            games.push({
-                date:game.end_time ? new Date(game.end_time*1000) : null,
-                timestamp:game.end_time || 0,
-                playerRating:Number(me.rating)||0,
-                opponentRating:Number(opponent.rating)||0,
-                score, plies:metrics.plies,captures:metrics.captures,checks:metrics.checks,
-                pgn:game.pgn || ""
-            });
+    const byClass={bullet:[],blitz:[],rapid:[]}, archives=archiveData.archives||[];
+    for(let i=0;i<archives.length;i++) {
+        onProgress(clean+": downloading archive "+(i+1)+" of "+archives.length+"…");
+        const month=await studyGetJson(archives[i]);
+        for(const game of (month.games||[])) {
+            const tc=game.time_class;
+            if(!STUDY_TIME_CLASSES.includes(tc)||game.rated===false||game.rules!=="chess") continue;
+            const white=game.white||{}, black=game.black||[];
+            const actual=String(profile.username||clean).toLowerCase();
+            const isWhite=String(white.username||"").toLowerCase()===actual;
+            const isBlack=String(black.username||"").toLowerCase()===actual;
+            if(!isWhite&&!isBlack) continue;
+            const me=isWhite?white:black, opponent=isWhite?black:white;
+            let score=null;
+            if(me.result==="win") score=1;
+            else if(["agreed","repetition","stalemate","insufficient","50move","timevsinsufficient"].includes(me.result)) score=.5;
+            else if(["checkmated","resigned","timeout","lose"].includes(me.result)) score=0;
+            if(score===null) continue;
+            const metrics=studyPgnMetrics(game.pgn||"");
+            byClass[tc].push({timestamp:game.end_time||0,date:game.end_time?new Date(game.end_time*1000):null,
+                playerRating:Number(me.rating)||0,opponentRating:Number(opponent.rating)||0,score,
+                plies:metrics.plies,captures:metrics.captures,checks:metrics.checks,pgn:game.pgn||""});
         }
     }
-    games.sort((a,b)=>a.timestamp-b.timestamp);
-    if (!games.length) throw new Error("No rated rapid games found for " + clean + ".");
-    const current = stats.chess_rapid && stats.chess_rapid.last ? Number(stats.chess_rapid.last.rating) : games[games.length-1].playerRating;
-    const first = games.find(g=>g.playerRating>0);
-    const months = new Set(games.filter(g=>g.date).map(g=>g.date.getUTCFullYear()+"-"+g.date.getUTCMonth())).size;
-    const band = games.filter(g=>g.playerRating>=low && g.playerRating<=high);
-    const avg = (arr) => arr.length ? arr.reduce((a,b)=>a+b,0)/arr.length : null;
-    return {
-        username:profile.username || clean, group, games:games.length,
-        firstRating:first ? first.playerRating : null, currentRating:current,
-        gain:first ? current-first.playerRating : null, activeMonths:months,
-        firstDate:games[0].date, lastDate:games[games.length-1].date,
-        bandGames:band.length,
-        bandScore:avg(band.map(g=>g.score))*100,
-        bandOpponent:avg(band.map(g=>g.opponentRating)),
-        bandCaptures:avg(band.map(g=>g.captures)),
-        bandChecks:avg(band.map(g=>g.checks)),
-        bandPlies:avg(band.map(g=>g.plies)),
-        bandPgnCount:band.filter(g=>g.pgn).length
-    };
+    const output=[];
+    const avg=arr=>arr.length?arr.reduce((a,b)=>a+b,0)/arr.length:null;
+    for(const tc of STUDY_TIME_CLASSES) {
+        const games=byClass[tc].sort((a,b)=>a.timestamp-b.timestamp);
+        const statKey="chess_"+tc;
+        const stat=stats[statKey]||{};
+        const current=stat.last&&Number(stat.last.rating)>0?Number(stat.last.rating):(games.length?games[games.length-1].playerRating:null);
+        const first=games.find(g=>g.playerRating>0);
+        const months=new Set(games.filter(g=>g.date).map(g=>g.date.getUTCFullYear()+"-"+g.date.getUTCMonth())).size;
+        output.push({username:profile.username||clean,group,timeClass:tc,games:games.length,
+            firstRating:first?first.playerRating:null,currentRating:current,
+            gain:first&&current!==null?current-first.playerRating:null,activeMonths:months,
+            firstDate:games.length?games[0].date:null,lastDate:games.length?games[games.length-1].date:null,
+            _games:games});
+    }
+    return output;
 }
-function studyMean(rows, key) {
-    const values=rows.map(r=>r[key]).filter(v=>v!==null && v!==undefined && Number.isFinite(v));
-    return values.length ? values.reduce((a,b)=>a+b,0)/values.length : null;
+function studyMean(rows,key) {
+    const values=rows.map(r=>r[key]).filter(v=>v!==null&&v!==undefined&&Number.isFinite(v));
+    return values.length?values.reduce((a,b)=>a+b,0)/values.length:null;
 }
-function studyFmt(value, digits=1) { return value===null || value===undefined || !Number.isFinite(value) ? "—" : value.toFixed(digits); }
-function studyAddCell(row, value) { const td=document.createElement("td"); td.textContent=value; row.appendChild(td); }
-function studyRender() {
-    const groups = {
-        Improver:improvementStudyResults.filter(p=>p.group==="Improver"),
-        Plateau:improvementStudyResults.filter(p=>p.group==="Plateau")
-    };
-    const summary = [
-        ["Players analyzed", groups.Improver.length, groups.Plateau.length],
-        ["Average observed rating gain", studyFmt(studyMean(groups.Improver,"gain"),0), studyFmt(studyMean(groups.Plateau,"gain"),0)],
-        ["Average rated rapid games", studyFmt(studyMean(groups.Improver,"games"),0), studyFmt(studyMean(groups.Plateau,"games"),0)],
-        ["Average active months", studyFmt(studyMean(groups.Improver,"activeMonths"),1), studyFmt(studyMean(groups.Plateau,"activeMonths"),1)],
-        ["Average score in selected band", studyFmt(studyMean(groups.Improver,"bandScore"))+"%", studyFmt(studyMean(groups.Plateau,"bandScore"))+"%"],
-        ["Average opponent rating in band", studyFmt(studyMean(groups.Improver,"bandOpponent"),0), studyFmt(studyMean(groups.Plateau,"bandOpponent"),0)],
-        ["Captures per game in band", studyFmt(studyMean(groups.Improver,"bandCaptures")), studyFmt(studyMean(groups.Plateau,"bandCaptures"))],
-        ["Checks per game in band", studyFmt(studyMean(groups.Improver,"bandChecks")), studyFmt(studyMean(groups.Plateau,"bandChecks"))],
-        ["Plies per game in band", studyFmt(studyMean(groups.Improver,"bandPlies")), studyFmt(studyMean(groups.Plateau,"bandPlies"))]
-    ];
-    const summaryBody=document.getElementById("studySummaryRows"); summaryBody.innerHTML="";
-    summary.forEach(values=>{const tr=document.createElement("tr"); values.forEach(v=>studyAddCell(tr,v)); summaryBody.appendChild(tr);});
-    const careerBody=document.getElementById("studyCareerRows"); careerBody.innerHTML="";
-    const bandBody=document.getElementById("studyBandRows"); bandBody.innerHTML="";
-    improvementStudyResults.forEach(p=>{
-        const a=document.createElement("tr");
-        [p.username,p.group,studyFmt(p.firstRating,0),studyFmt(p.currentRating,0),p.gain===null?"—":(p.gain>0?"+":"")+studyFmt(p.gain,0),p.games,p.activeMonths].forEach(v=>studyAddCell(a,v));
-        careerBody.appendChild(a);
-        const b=document.createElement("tr");
-        [p.username,p.bandGames,p.bandScore===null?"—":studyFmt(p.bandScore)+"%",studyFmt(p.bandOpponent,0),studyFmt(p.bandCaptures),studyFmt(p.bandChecks),studyFmt(p.bandPlies)].forEach(v=>studyAddCell(b,v));
-        bandBody.appendChild(b);
-    });
-    const low=document.getElementById("studyRatingLow").value, high=document.getElementById("studyRatingHigh").value;
-    document.getElementById("studyLimitations").textContent =
-        "Rating band: " + low + "–" + high + ". Group figures are averages of the individual player figures (not pooled game counts). " +
-        "PGN move counts are syntactic estimates. They are not blunder rates: a chess engine is required to identify blunders. " +
-        "Clock management is only measurable when PGNs contain clock annotations. Some accounts may have too few games in this rating band. " +
-        "Earliest archived rapid rating is only the earliest rating visible in the public archive, not necessarily the account's true starting rating.";
+function studyFmt(v,d=1) { return v===null||v===undefined||!Number.isFinite(v)?"—":v.toFixed(d); }
+function studyCell(row,value) { const td=document.createElement("td"); td.textContent=value; row.appendChild(td); }
+function studyRender(low,high) {
+    const root=document.getElementById("studyClassResults"); root.innerHTML="";
+    for(const tc of STUDY_TIME_CLASSES) {
+        const all=improvementStudyResults.filter(p=>p.timeClass===tc);
+        const improvers=all.filter(p=>p.group==="Improver"), plateau=all.filter(p=>p.group==="Plateau");
+        const bandRows=all.map(p=>{
+            const band=p._games.filter(g=>g.playerRating>=low&&g.playerRating<=high);
+            const avg=arr=>arr.length?arr.reduce((a,b)=>a+b,0)/arr.length:null;
+            return {...p,bandGames:band.length,bandScore:avg(band.map(g=>g.score))*100,
+                bandOpponent:avg(band.map(g=>g.opponentRating)),bandCaptures:avg(band.map(g=>g.captures)),
+                bandChecks:avg(band.map(g=>g.checks)),bandPlies:avg(band.map(g=>g.plies))};
+        });
+        const groups={Improver:bandRows.filter(p=>p.group==="Improver"),Plateau:bandRows.filter(p=>p.group==="Plateau")};
+        const section=document.createElement("section");
+        const heading=document.createElement("h3"); heading.className="study-group-heading";
+        heading.textContent=STUDY_CLASS_LABELS[tc]+" comparison"; section.appendChild(heading);
+        const note=document.createElement("p"); note.className="study-note";
+        note.textContent="Only "+STUDY_CLASS_LABELS[tc].toLowerCase()+" games and "+STUDY_CLASS_LABELS[tc].toLowerCase()+" ratings are included here. "+all.filter(p=>p.games>0).length+" of "+all.length+" players have archived games in this format.";
+        section.appendChild(note);
+        const wrap=document.createElement("div"); wrap.className="study-table-wrap";
+        const table=document.createElement("table"); table.className="study-table";
+        table.innerHTML="<thead><tr><th>Measure</th><th>Improvers</th><th>Plateau group</th></tr></thead><tbody></tbody>";
+        const body=table.querySelector("tbody");
+        const measures=[
+            ["Players with games",groups.Improver.filter(p=>p.games).length,groups.Plateau.filter(p=>p.games).length],
+            ["Average observed rating gain",studyFmt(studyMean(improvers,"gain"),0),studyFmt(studyMean(plateau,"gain"),0)],
+            ["Average games in this format",studyFmt(studyMean(improvers,"games"),0),studyFmt(studyMean(plateau,"games"),0)],
+            ["Average active months",studyFmt(studyMean(improvers,"activeMonths"),1),studyFmt(studyMean(plateau,"activeMonths"),1)],
+            ["Average score in selected rating band",studyFmt(studyMean(groups.Improver,"bandScore"))+"%",studyFmt(studyMean(groups.Plateau,"bandScore"))+"%"],
+            ["Average opponent rating in band",studyFmt(studyMean(groups.Improver,"bandOpponent"),0),studyFmt(studyMean(groups.Plateau,"bandOpponent"),0)],
+            ["Captures per game in band",studyFmt(studyMean(groups.Improver,"bandCaptures")),studyFmt(studyMean(groups.Plateau,"bandCaptures"))],
+            ["Checks per game in band",studyFmt(studyMean(groups.Improver,"bandChecks")),studyFmt(studyMean(groups.Plateau,"bandChecks"))],
+            ["Plies per game in band",studyFmt(studyMean(groups.Improver,"bandPlies")),studyFmt(studyMean(groups.Plateau,"bandPlies"))]
+        ];
+        measures.forEach(values=>{const tr=document.createElement("tr");values.forEach(v=>studyCell(tr,v));body.appendChild(tr);});
+        wrap.appendChild(table); section.appendChild(wrap);
+        const playerTitle=document.createElement("h4"); playerTitle.textContent=STUDY_CLASS_LABELS[tc]+" individual players"; section.appendChild(playerTitle);
+        const playerWrap=document.createElement("div"); playerWrap.className="study-table-wrap";
+        const playerTable=document.createElement("table"); playerTable.className="study-table";
+        playerTable.innerHTML="<thead><tr><th>Player</th><th>Group</th><th>First archived rating</th><th>Current rating</th><th>Observed gain</th><th>All games</th><th>Band games</th><th>Band score</th><th>Avg opponent</th><th>Captures/game</th><th>Checks/game</th><th>Plies/game</th></tr></thead><tbody></tbody>";
+        const pb=playerTable.querySelector("tbody");
+        bandRows.forEach(p=>{
+            const tr=document.createElement("tr");
+            [p.username,p.group,studyFmt(p.firstRating,0),studyFmt(p.currentRating,0),p.gain===null?"—":(p.gain>0?"+":"")+studyFmt(p.gain,0),p.games,p.bandGames,p.bandScore===null?"—":studyFmt(p.bandScore)+"%",studyFmt(p.bandOpponent,0),studyFmt(p.bandCaptures),studyFmt(p.bandChecks),studyFmt(p.bandPlies)].forEach(v=>studyCell(tr,v));
+            pb.appendChild(tr);
+        });
+        playerWrap.appendChild(playerTable); section.appendChild(playerWrap); root.appendChild(section);
+    }
+    document.getElementById("studyLimitations").textContent="Rating band applied separately within each format: "+low+"–"+high+". Group values are averages of player-level values, not pooled games. Rating gain is earliest observed archived rating to current format-specific rating, not necessarily true lifetime improvement. Chess.com archive history and stats can be incomplete or delayed. PGN move counts are approximate syntax-based descriptors, not engine-verified blunders. Daily games and chess variants are excluded.";
     document.getElementById("studyResults").style.display="block";
     document.getElementById("exportStudyBtn").disabled=false;
 }
 async function runImprovementStudy() {
     const improvers=document.getElementById("studyImprovers").value.split(/[\n,;]+/).map(x=>x.trim()).filter(Boolean);
     const plateau=document.getElementById("studyPlateau").value.split(/[\n,;]+/).map(x=>x.trim()).filter(Boolean);
-    const low=Number(document.getElementById("studyRatingLow").value), high=Number(document.getElementById("studyRatingHigh").value);
-    if (!improvers.length || !plateau.length || !Number.isInteger(low) || !Number.isInteger(high) || low<100 || high>3000 || low>high) {
-        studyStatus("Enter at least one username in each group and a valid rating band.",true); return;
-    }
-    const all=[...improvers.map(username=>({username,group:"Improver"})),...plateau.map(username=>({username,group:"Plateau"}))];
-    const seen=new Set();
-    for(const p of all) { const k=p.username.toLowerCase(); if(seen.has(k)){studyStatus("A username appears more than once: "+p.username,true);return;} seen.add(k); }
-    const btn=document.getElementById("runStudyBtn"); btn.disabled=true;
-    document.getElementById("exportStudyBtn").disabled=true;
-    document.getElementById("studyResults").style.display="none";
-    improvementStudyResults=[];
+    const low=Number(document.getElementById("studyRatingLow").value),high=Number(document.getElementById("studyRatingHigh").value);
+    if(!improvers.length||!plateau.length||!Number.isInteger(low)||!Number.isInteger(high)||low<100||high>3000||low>high){studyStatus("Enter at least one username in each group and a valid rating band.",true);return;}
+    const people=[...improvers.map(username=>({username,group:"Improver"})),...plateau.map(username=>({username,group:"Plateau"}))];
+    const seen=new Set(); for(const p of people){const k=p.username.toLowerCase();if(seen.has(k)){studyStatus("A username appears more than once: "+p.username,true);return;}seen.add(k);}
+    const btn=document.getElementById("runStudyBtn");btn.disabled=true;document.getElementById("exportStudyBtn").disabled=true;
+    document.getElementById("studyResults").style.display="none";improvementStudyResults=[];
     try {
-        for(let i=0;i<all.length;i++) {
-            const p=all[i];
-            const result=await studyFetchPlayer(p.username,p.group,low,high,msg=>studyStatus("Player "+(i+1)+"/"+all.length+" — "+msg));
-            improvementStudyResults.push(result);
+        for(let i=0;i<people.length;i++){
+            const p=people[i];
+            const rows=await studyFetchPlayer(p.username,p.group,msg=>studyStatus("Player "+(i+1)+"/"+people.length+" — "+msg));
+            improvementStudyResults.push(...rows);
         }
-        studyRender();
-        studyStatus("Complete: analyzed "+improvementStudyResults.length+" players. Cached public data will be reused for 12 hours.");
+        studyRender(low,high);
+        studyStatus("Complete: analyzed "+people.length+" players across bullet, blitz, and rapid. Cached public data will be reused for 12 hours.");
     } catch(error) {
-        studyStatus("Study stopped: "+error.message+" Completed players: "+improvementStudyResults.length+". Fix the issue and run again; downloaded data is cached.",true);
-        if(improvementStudyResults.length) { studyRender(); }
-    } finally { btn.disabled=false; }
+        studyStatus("Study stopped: "+error.message+" Players completed: "+new Set(improvementStudyResults.map(p=>p.username)).size+". Fix the issue and run again; downloaded data is cached.",true);
+        if(improvementStudyResults.length) studyRender(low,high);
+    } finally {btn.disabled=false;}
 }
 function exportImprovementStudy() {
-    if(!improvementStudyResults.length) return;
-    const cols=["username","group","firstRating","currentRating","gain","games","activeMonths","bandGames","bandScore","bandOpponent","bandCaptures","bandChecks","bandPlies","bandPgnCount"];
-    const csv=[cols.join(","),...improvementStudyResults.map(p=>cols.map(k=>'"'+String(p[k]??"").replace(/"/g,'""')+'"').join(","))].join("\n");
-    const blob=new Blob([csv],{type:"text/csv;charset=utf-8"});
-    const url=URL.createObjectURL(blob); const a=document.createElement("a");
-    a.href=url; a.download="chess-improvement-study.csv"; a.click(); URL.revokeObjectURL(url);
+    if(!improvementStudyResults.length)return;
+    const cols=["username","group","timeClass","firstRating","currentRating","gain","games","activeMonths"];
+    const rows=[cols.join(","),...improvementStudyResults.map(p=>cols.map(k=>'"'+String(p[k]??"").replace(/"/g,'""')+'"').join(","))];
+    const blob=new Blob([rows.join("\n")],{type:"text/csv;charset=utf-8"});
+    const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="chess-improvement-study-by-time-control.csv";a.click();URL.revokeObjectURL(url);
 }
-
 </script>
 </body>
 </html>
