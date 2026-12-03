@@ -251,6 +251,7 @@ def _pgn_basic_metrics(games):
     move_counts = []
     capture_counts = []
     check_counts = []
+    clock_times = []
     parsed = 0
     for item in games:
         pgn_text = item.get("pgn", "")
@@ -262,9 +263,36 @@ def _pgn_basic_metrics(games):
                 continue
             board = game.board()
             moves = captures = checks = 0
-            for move in game.mainline_moves():
+            player_name = item.get("username", "").lower()
+            white_name = str(game.headers.get("White", "")).lower()
+            black_name = str(game.headers.get("Black", "")).lower()
+            target_color = (chess.WHITE if player_name == white_name else
+                            chess.BLACK if player_name == black_name else None)
+
+            # Chess.com PGNs sometimes include [%clk ...] annotations.
+            # Estimate think time only when consecutive clock readings exist.
+            time_control = str(game.headers.get("TimeControl") or item.get("time_control") or "")
+            try:
+                tc_parts = time_control.split("+")
+                base_seconds = float(tc_parts[0])
+                increment_seconds = float(tc_parts[1]) if len(tc_parts) > 1 else 0.0
+            except (ValueError, IndexError):
+                base_seconds, increment_seconds = None, 0.0
+            previous_clock = {chess.WHITE: base_seconds, chess.BLACK: base_seconds}
+            think_times = []
+
+            for node in game.mainline():
+                move = node.move
+                mover = board.turn
                 if board.is_capture(move):
                     captures += 1
+                clock_after = node.clock()
+                if (target_color is not None and mover == target_color
+                        and clock_after is not None
+                        and previous_clock[mover] is not None):
+                    spent = max(0.0, previous_clock[mover] - clock_after + increment_seconds)
+                    think_times.append(spent)
+                previous_clock[mover] = clock_after
                 board.push(move)
                 if board.is_check():
                     checks += 1
@@ -272,6 +300,8 @@ def _pgn_basic_metrics(games):
             move_counts.append(moves)
             capture_counts.append(captures)
             check_counts.append(checks)
+            if think_times:
+                clock_times.extend(think_times)
             parsed += 1
         except Exception:
             continue
@@ -282,7 +312,9 @@ def _pgn_basic_metrics(games):
         "games_parsed": parsed,
         "avg_plies": statistics.mean(move_counts),
         "avg_captures": statistics.mean(capture_counts),
-        "avg_checks": statistics.mean(check_counts)
+        "avg_checks": statistics.mean(check_counts),
+        "clock_moves": len(clock_times),
+        "avg_player_think_seconds": statistics.mean(clock_times) if clock_times else None
     }, None
 
 
@@ -630,6 +662,12 @@ class ImprovementStudyWindow:
                 lines.append(f"  Average plies per game (PGN sample)   {statistics.mean(x['avg_plies'] for x in pgn_stats):.1f}")
                 lines.append(f"  Average captures per game             {statistics.mean(x['avg_captures'] for x in pgn_stats):.1f}")
                 lines.append(f"  Average checks per game                {statistics.mean(x['avg_checks'] for x in pgn_stats):.1f}")
+                timed_stats = [x for x in pgn_stats if x.get("avg_player_think_seconds") is not None]
+                if timed_stats:
+                    lines.append(f"  Average think time (clock PGNs only)   {statistics.mean(x['avg_player_think_seconds'] for x in timed_stats):.2f} sec")
+                    lines.append(f"  Clock-annotated own moves              {sum(x['clock_moves'] for x in timed_stats)}")
+                else:
+                    lines.append("  Time management                        Not available (PGNs lack clock annotations)")
             engine_stats = [p["engine_metrics"] for p in members if p.get("engine_metrics")]
             if engine_stats:
                 lines.append(f"  Engine blunders / 100 own moves        {statistics.mean(x['blunders_per_100'] for x in engine_stats):.2f}")
