@@ -428,12 +428,12 @@ class ImprovementStudyWindow:
         sample = ttk.LabelFrame(root, text="Chess.com sample", padding=10)
         sample.pack(fill="x", pady=5)
         ttk.Label(sample, text=(
-            "Enter public Chess.com usernames, one per line. The API does not provide "
-            "a searchable list of every account, so the study analyzes a sample you supply."
+            "Enter one username per line. Add ', Improver' or ', Plateaued' after a comma to assign a group manually. "
+            "The API does not provide a searchable list of every account, so the study analyzes a sample you supply."
         ), wraplength=930).pack(anchor="w")
         self.usernames = tk.Text(sample, height=4, font=("Consolas", 10))
         self.usernames.pack(fill="x", pady=6)
-        self.usernames.insert("1.0", "rmcarroll604")
+        self.usernames.insert("1.0", "yyds13232, Improver\nbofa1230, Improver\nroto2premium, Improver\ncarlito-rd, Plateaued\nretrospair, Plateaued\nleonidisao, Plateaued")
 
         settings = ttk.LabelFrame(root, text="Cohort rules", padding=10)
         settings.pack(fill="x", pady=5)
@@ -503,7 +503,7 @@ class ImprovementStudyWindow:
             "1. Retrieves each supplied player's public rated rapid archives.\n"
             "2. Uses the earliest rating visible in the retrieved archives as the observed starting rating.\n"
             "3. Compares that with the current Chess.com rapid rating.\n"
-            "4. Classifies players using the cohort rules above.\n"
+            "4. Uses the cohort label after each username when supplied; otherwise applies the cohort rules above.\n"
             "5. Compares games played inside the same rating band (default 700–999).\n\n"
             "Important: Chess.com does not expose every username through a public search API. "
             "You must supply the sample. 'Observed starting rating' is not necessarily the "
@@ -534,9 +534,22 @@ class ImprovementStudyWindow:
     def start(self):
         if self.running:
             return
-        names = [x.strip() for x in self.usernames.get("1.0", "end").splitlines()
-                 if x.strip()]
-        names = list(dict.fromkeys(names))
+        entries = [x.strip() for x in self.usernames.get("1.0", "end").splitlines()
+                   if x.strip()]
+        names = []
+        cohorts = {}
+        for entry in entries:
+            parts = [part.strip() for part in entry.split(",", 1)]
+            username = parts[0]
+            if username not in names:
+                names.append(username)
+            if len(parts) > 1 and parts[1]:
+                label = parts[1].lower()
+                if label not in ("improver", "plateaued"):
+                    messagebox.showerror("Invalid cohort label",
+                                         f"Use Improver or Plateaued after the comma: {entry}")
+                    return
+                cohorts[username.lower()] = "Improver" if label == "improver" else "Plateaued"
         if len(names) < 2:
             messagebox.showwarning("More players needed",
                                    "Enter at least two usernames to compare cohorts.")
@@ -554,7 +567,7 @@ class ImprovementStudyWindow:
         self._write("Collecting public rapid-game archives. This may take a while for accounts with long histories.\n")
         thread = threading.Thread(
             target=self._worker,
-            args=(names, settings, self.engine_path.get().strip()),
+            args=(names, cohorts, settings, self.engine_path.get().strip()),
             daemon=True
         )
         thread.start()
@@ -569,7 +582,7 @@ class ImprovementStudyWindow:
         if path:
             self.engine_path.set(path)
 
-    def _worker(self, names, settings, engine_path):
+    def _worker(self, names, cohorts, settings, engine_path):
         results = []
         errors = []
         def progress(message):
@@ -579,7 +592,7 @@ class ImprovementStudyWindow:
             progress(f"Player {number}/{len(names)}: {username}")
             try:
                 player = fetch_player_history(username, settings["months"], progress)
-                player["cohort"] = classify_player(
+                player["cohort"] = cohorts.get(username.lower()) or classify_player(
                     player,
                     settings["start_max"],
                     settings["improver_rating"],
