@@ -183,6 +183,10 @@ def fetch_player_history(username, months=0, progress=None):
     first_ts = games[0]["timestamp"]
     last_ts = games[-1]["timestamp"]
     elapsed_months = max(0.0, (last_ts - first_ts) / (30.4375 * 86400))
+    active_months = len({
+        datetime.fromtimestamp(g["timestamp"], timezone.utc).strftime("%Y-%m")
+        for g in games if g["timestamp"]
+    })
 
     ratings = [g["player_rating"] for g in games if g["player_rating"] > 0]
     rating_changes = [
@@ -203,7 +207,7 @@ def fetch_player_history(username, months=0, progress=None):
         "current_rating": int(current_rating),
         "rating_gain": int(current_rating) - first_rating,
         "game_count": len(games),
-        "months_active": elapsed_months,
+        "months_active": active_months,
         "wins": wins,
         "draws": draws,
         "losses": losses,
