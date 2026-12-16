@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>20-Game Decision-Making Tracker · ChessAnalyzer</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:24px 14px;background:#101820;color:#f1f5f9;font-family:Arial,sans-serif}.container{max-width:1000px;margin:auto}h1{text-align:center;margin-bottom:6px}.sub,.note,.muted{color:#aab7c4;line-height:1.55}.panel{background:#1c2935;border:1px solid #344454;border-radius:12px;padding:20px;margin:18px 0}.grid{display:grid;grid-template-columns:repeat(5,1fr);gap:9px}.stat{background:#263747;border-radius:8px;padding:12px;text-align:center}.stat strong{display:block;font-size:25px;margin:6px 0}.stat small{color:#b8c7d5}.formgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}label{display:block;color:#c7d3df;font-size:14px;margin-bottom:5px}input,select,textarea{width:100%;padding:11px;border-radius:7px;border:1px solid #526477;background:#101820;color:white;font-size:15px;margin:5px 0 12px}button{padding:12px 15px;border:0;border-radius:7px;background:#16a36a;color:white;font-weight:bold;cursor:pointer}button.secondary{background:#34495c}button.danger{background:#873f46}.scores{display:grid;grid-template-columns:repeat(5,1fr);gap:9px}.scorebox{background:#263747;padding:10px;border-radius:8px}.scorebox select{margin-bottom:0}.actions{display:flex;gap:9px;flex-wrap:wrap}.bar{height:12px;background:#101820;border-radius:10px;overflow:hidden}.bar span{display:block;height:100%;background:#65d6a3;width:0}table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:9px 7px;border-bottom:1px solid #344454}th{color:#aab7c4}.tablewrap{overflow-x:auto}.good{color:#65d6a3}.warn{color:#f3bd63}.bad{color:#ff8585}.hidden{display:none}a{color:#76baff}@media(max-width:700px){.grid{grid-template-columns:repeat(2,1fr)}.scores{grid-template-columns:repeat(2,1fr)}.formgrid{grid-template-columns:1fr}body{padding:15px 10px}}
+</style>
+</head>
+<body><main class="container">
+<h1>♟ 20-Game Decision-Making Experiment</h1>
+<p class="sub" style="text-align:center">Measure the quality of your thinking—not just your Chess.com rating.</p>
+<div class="panel">
+<h2>How scoring works</h2>
+<p class="note">For each critical position you review, score each question from 0 to 2. Five questions × 2 points = <b>10 points maximum per position</b>. A game score is the average across the positions you log for that game. Only score positions you can honestly assess; don't award points just because the move worked.</p>
+<ol class="note">
+<li><b>Opponent's threat:</b> Did you identify what your opponent was threatening?</li>
+<li><b>Best response:</b> Did you consider their strongest realistic reply to your candidate move?</li>
+<li><b>Piece safety:</b> Did you check whether your move leaves something hanging or tactically vulnerable?</li>
+<li><b>Tactics:</b> Did you look for relevant checks, captures, threats, forks, pins, and forcing moves?</li>
+<li><b>Strategic purpose:</b> Did you have a concrete reason or plan for the move?</li>
+</ol>
+<p class="note">0 = not considered / missed; 1 = partly considered or incomplete; 2 = considered effectively. The PGN cannot reveal what you thought before moving, so enter these scores based on your honest recollection or notes. The separate blunder count is recorded from game review, not inferred from this thinking score.</p>
+</div>
+<div class="panel">
+<h2>Log a critical position</h2>
+<div class="formgrid">
+<div><label for="game">Game number (1–20)</label><select id="game"></select></div>
+<div><label for="move">Move / position reference</label><input id="move" placeholder="e.g. 17...Nf6 or move 24"></div>
+<div><label for="result">Game result</label><select id="result"><option value="">Not entered</option><option>Win</option><option>Draw</option><option>Loss</option></select></div>
+<div><label for="blunders">Preventable blunders in this game (update anytime)</label><input id="blunders" type="number" min="0" max="99" value="0"></div>
+</div>
+<h3>Score your thinking (0–2 each)</h3>
+<div class="scores" id="scores"></div>
+<label for="notes" style="margin-top:12px">Brief note (optional)</label><textarea id="notes" rows="2" placeholder="What did you notice or miss?"></textarea>
+<div class="actions"><button id="add">Save this position</button><button class="secondary" id="updateGame">Save game result / blunder count</button></div>
+<p id="status" class="note" aria-live="polite"></p>
+</div>
+<div class="panel">
+<h2>Your 20-game progress</h2>
+<div class="grid">
+<div class="stat"><small>Games logged</small><strong id="gamesLogged">0/20</strong></div>
+<div class="stat"><small>Positions scored</small><strong id="positions">0</strong></div>
+<div class="stat"><small>Average score</small><strong id="overall">—</strong><small>/ 10</small></div>
+<div class="stat"><small>Blunders / game</small><strong id="blundersAvg">—</strong></div>
+<div class="stat"><small>Results</small><strong id="record">—</strong></div>
+</div>
+<h3>Five-question averages</h3><div id="categoryBars"></div>
+<h3>Early vs. late comparison</h3>
+<p class="note">Compares games 1–5 with games 16–20. A game needs at least one scored position to contribute. These are descriptive comparisons, not proof that the tracker caused improvement.</p>
+<div class="tablewrap"><table><thead><tr><th>Measure</th><th>Games 1–5</th><th>Games 16–20</th><th>Change</th></tr></thead><tbody id="comparison"></tbody></table></div>
+</div>
+<div class="panel">
+<h2>Game-by-game record</h2>
+<div class="tablewrap"><table><thead><tr><th>Game</th><th>Positions</th><th>Avg / 10</th><th>Threat</th><th>Best reply</th><th>Safety</th><th>Tactics</th><th>Purpose</th><th>Blunders</th><th>Result</th></tr></thead><tbody id="gamesTable"></tbody></table></div>
+</div>
+<div class="panel">
+<h2>Saved positions</h2><div class="tablewrap"><table><thead><tr><th>Game</th><th>Position</th><th>Score / 10</th><th>Five scores</th><th>Note</th><th></th></tr></thead><tbody id="positionsTable"></tbody></table></div>
+<div class="actions" style="margin-top:14px"><button class="secondary" id="csv">Export CSV</button><button class="secondary" id="json">Download backup</button><button class="danger" id="reset">Reset all 20 games</button></div>
+<p class="note">Your tracker saves in this browser on this device using local storage. Export a backup periodically; browser data is not automatically shared across devices or with ChatGPT.</p>
+</div>
+<p class="muted"><a href="index.html">← Back to ChessAnalyzer</a></p>
+</main>
+<script>
+const KEY="chessAnalyzerDecisionStudy_v1";
+const names=["Opponent's threat","Strongest reply","Piece safety","Tactical opportunities","Strategic purpose"];
+let data=load();
+function fresh(){return {positions:[],games:{}}}
+function load(){try{return JSON.parse(localStorage.getItem(KEY))||fresh()}catch(e){return fresh()}}
+function save(){localStorage.setItem(KEY,JSON.stringify(data));render()}
+function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+const gameSel=document.getElementById("game");
+for(let i=1;i<=20;i++){let o=document.createElement("option");o.value=i;o.textContent="Game "+i;gameSel.appendChild(o)}
+document.getElementById("scores").innerHTML=names.map((n,i)=>'<div class="scorebox"><label for="s'+i+'">'+n+'</label><select id="s'+i+'"><option value="0">0 · Missed</option><option value="1" selected>1 · Partial</option><option value="2">2 · Effective</option></select></div>').join("");
+function gameInfo(n){return data.games[n]||{result:"",blunders:0}}
+function avg(arr){return arr.length?arr.reduce((a,b)=>a+b,0)/arr.length:null}
+function fmt(v){return v===null||!Number.isFinite(v)?"—":v.toFixed(2)}
+function positionsFor(n){return data.positions.filter(p=>p.game===n)}
+function metrics(nums){let ps=data.positions.filter(p=>nums.includes(p.game));let cat=names.map((_,i)=>avg(ps.map(p=>p.scores[i])));return {count:ps.length,score:avg(ps.map(p=>p.scores.reduce((a,b)=>a+b,0))),cat,blunders:avg(nums.filter(n=>data.games[n]).map(n=>Number(data.games[n].blunders)||0)),wins:nums.filter(n=>gameInfo(n).result==="Win").length,draws:nums.filter(n=>gameInfo(n).result==="Draw").length,losses:nums.filter(n=>gameInfo(n).result==="Loss").length}}
+function render(){
+let all=metrics(Array.from({length:20},(_,i)=>i+1)),early=metrics([1,2,3,4,5]),late=metrics([16,17,18,19,20]);
+let logged=Array.from({length:20},(_,i)=>i+1).filter(n=>positionsFor(n).length||data.games[n]?.result||data.games[n]?.blunders!==undefined&&data.games[n]?.saved);
+document.getElementById("gamesLogged").textContent=logged.length+"/20";document.getElementById("positions").textContent=data.positions.length;document.getElementById("overall").textContent=fmt(all.score);document.getElementById("blundersAvg").textContent=fmt(all.blunders);document.getElementById("record").textContent=all.wins+"-"+all.losses+"-"+all.draws;
+document.getElementById("categoryBars").innerHTML=names.map((n,i)=>{let v=all.cat[i];return '<p class="note">'+n+': <b>'+fmt(v)+'</b> / 2</p><div class="bar"><span style="width:'+(v===null?0:v/2*100)+'%"></span></div>'}).join("");
+let rows=[["Average decision score",early.score,late.score],...names.map((n,i)=>[n,early.cat[i],late.cat[i]]),["Blunders per game",early.blunders,late.blunders]];
+document.getElementById("comparison").innerHTML=rows.map(r=>{let d=r[1]===null||r[2]===null?null:r[2]-r[1];return '<tr><td>'+r[0]+'</td><td>'+fmt(r[1])+'</td><td>'+fmt(r[2])+'</td><td class="'+(d===null?'':(r[0]==="Blunders per game"?(d<0?'good':d>0?'bad':''):(d>0?'good':d<0?'bad':'')))+'">'+(d===null?'Need more data':(d>0?'+':'')+fmt(d))+'</td></tr>'}).join("");
+document.getElementById("gamesTable").innerHTML=Array.from({length:20},(_,i)=>i+1).map(n=>{let ps=positionsFor(n),m=metrics([n]),g=gameInfo(n);return '<tr><td>'+n+'</td><td>'+ps.length+'</td><td>'+fmt(m.score)+'</td>'+m.cat.map(v=>'<td>'+fmt(v)+'</td>').join("")+'<td>'+(g.saved?g.blunders: "—")+'</td><td>'+esc(g.result||"—")+'</td></tr>'}).join("");
+document.getElementById("positionsTable").innerHTML=data.positions.map((p,i)=>'<tr><td>'+p.game+'</td><td>'+esc(p.move||"—")+'</td><td><b>'+p.scores.reduce((a,b)=>a+b,0)+'/10</b></td><td>'+p.scores.join(", ")+'</td><td>'+esc(p.notes||"")+'</td><td><button class="danger" data-del="'+i+'" style="padding:6px 9px">Delete</button></td></tr>').join("")||'<tr><td colspan="6">No positions scored yet.</td></tr>';
+document.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>{data.positions.splice(Number(b.dataset.del),1);save()});
+}
+function saveGame(){let n=Number(gameSel.value);data.games[n]={result:document.getElementById("result").value,blunders:Math.max(0,Number(document.getElementById("blunders").value)||0),saved:true};save()}
+document.getElementById("add").onclick=()=>{let scores=names.map((_,i)=>Number(document.getElementById("s"+i).value));let n=Number(gameSel.value);data.positions.push({game:n,move:document.getElementById("move").value.trim(),scores,notes:document.getElementById("notes").value.trim(),created:new Date().toISOString()});saveGame();document.getElementById("move").value="";document.getElementById("notes").value="";document.getElementById("status").textContent="Position saved for Game "+n+". Game average and category averages updated."};
+document.getElementById("updateGame").onclick=()=>{saveGame();document.getElementById("status").textContent="Game "+gameSel.value+" result and blunder count saved."};
+gameSel.onchange=()=>{let g=gameInfo(Number(gameSel.value));document.getElementById("result").value=g.result||"";document.getElementById("blunders").value=g.blunders||0};
+document.getElementById("csv").onclick=()=>{let rows=[["game","position","score_out_of_10",...names,"notes"],...data.positions.map(p=>[p.game,p.move,p.scores.reduce((a,b)=>a+b,0),...p.scores,p.notes])];let csv=rows.map(r=>r.map(x=>'"'+String(x??"").replace(/"/g,'""')+'"').join(",")).join("\n");download(csv,"chess-decision-tracker.csv","text/csv")};
+document.getElementById("json").onclick=()=>download(JSON.stringify(data,null,2),"chess-decision-tracker-backup.json","application/json");
+function download(s,n,t){let a=document.createElement("a"),u=URL.createObjectURL(new Blob([s],{type:t}));a.href=u;a.download=n;a.click();URL.revokeObjectURL(u)}
+document.getElementById("reset").onclick=()=>{if(confirm("Delete all saved positions and game results from this browser? Export a backup first if you may want the data.")){data=fresh();save()}};
+render();
+</script></body></html>
