@@ -160,6 +160,11 @@ footer { text-align: center; color: #8293a3; font-size: 12px; margin: 25px 0; }
 .study-group-heading { margin-top:22px; }
 @media(max-width:600px) { .study-groups {grid-template-columns:1fr;} .study-actions {flex-direction:column;} }
 
+
+#automaticDecisionStudy .metrics { margin:14px 0; }
+#automaticDecisionStudy .stretch-table { min-width:680px; }
+#automaticDecisionStudy .metric strong { font-size:24px; }
+
 </style>
 </head>
 <body>
@@ -205,10 +210,28 @@ leonidisao</textarea>
 </div>
 
 
-<div class="panel" style="text-align:center">
-    <h2>20-game decision-making experiment</h2>
-    <p class="review-note">Track the five thinking questions across 20 games, score critical decisions, and compare your first five games with your last five.</p>
-    <p><a href="decision-tracker.html" style="color:#65d6a3;font-weight:bold">Open Decision-Making Tracker →</a></p>
+<div class="panel improvement-study" id="automaticDecisionStudy">
+    <h2>20-game automatic decision audit</h2>
+    <p class="review-note">Uses the same Chess.com PGNs already downloaded for this analysis. The latest 20 parsed games are numbered oldest to newest; no PGN uploads or manual scoring required.</p>
+    <div class="metrics">
+      <div class="metric"><small>Games analyzed</small><strong id="decisionGames">—</strong></div>
+      <div class="metric"><small>Immediate exposure rate</small><strong id="decisionExposure">—</strong></div>
+      <div class="metric"><small>Material lost to next reply</small><strong id="decisionLoss">—</strong></div>
+    </div>
+    <div class="stretch-table-wrap">
+      <table class="stretch-table">
+        <thead><tr><th>Objective measure</th><th>Games 1–5</th><th>Games 16–20</th><th>Change</th></tr></thead>
+        <tbody id="decisionComparison"><tr><td colspan="4">Analyze a player to calculate this audit.</td></tr></tbody>
+      </table>
+    </div>
+    <h3>Game-by-game audit</h3>
+    <div class="stretch-table-wrap">
+      <table class="stretch-table">
+        <thead><tr><th>Game</th><th>Opponent</th><th>Result</th><th>Your moves</th><th>Moved piece exposed</th><th>Opponent captures on reply</th><th>Your checks</th><th>Your captures</th></tr></thead>
+        <tbody id="decisionGameRows"><tr><td colspan="8">Waiting for PGNs.</td></tr></tbody>
+      </table>
+    </div>
+    <p id="decisionAuditNote" class="engine-note">Rules-based audit only. A piece being legally capturable does not prove it was a blunder—it may be defended, poisoned, or intentionally sacrificed. This version does not identify the engine's best move, missed non-forcing threats, or the best counterattack. Stockfish is not being used.</p>
 </div>
 
 <div class="panel" style="text-align:center">
@@ -843,6 +866,90 @@ function buildMoveReview(games) {
         : "No PGN move scores were included in the returned game data.";
     if (loadedGames.length) loadSelectedReview();
     else document.getElementById("reviewContent").style.display = "none";
+    renderAutomaticDecisionStudy();
+}
+
+function auditDecisionGame(game) {
+    const replay = new Chess();
+    if (!replay.load_pgn(game.pgn, { sloppy: true })) return null;
+    const history = replay.history({ verbose: true });
+    const ownColor = game.color === "White" ? "w" : "b";
+    const ownMoves = [];
+    const board = new Chess();
+    history.forEach((move, index) => {
+        const moverIsUser = move.color === ownColor;
+        board.move(move.san);
+        if (!moverIsUser) return;
+        const replies = board.moves({ verbose: true });
+        const exposed = replies.some(reply => reply.to === move.to && !!reply.captured);
+        const nextMove = history[index + 1];
+        const opponentCapture = !!(nextMove && nextMove.color !== ownColor && nextMove.captured);
+        ownMoves.push({
+            exposed,
+            opponentCapture,
+            capturedValue: nextMove && nextMove.color !== ownColor && nextMove.captured
+                ? (PIECE_VALUES[nextMove.captured] || 0) : 0,
+            check: !!move.san.includes("+") || !!move.san.includes("#"),
+            capture: !!move.captured,
+            move: move.san
+        });
+    });
+    const exposureCount = ownMoves.filter(m => m.exposed).length;
+    const replyCaptures = ownMoves.filter(m => m.opponentCapture);
+    return {
+        opponent: game.opponent,
+        result: game.result,
+        moves: ownMoves.length,
+        exposed: exposureCount,
+        exposureRate: ownMoves.length ? exposureCount / ownMoves.length * 100 : null,
+        replyCaptures: replyCaptures.length,
+        replyCaptureValue: replyCaptures.reduce((sum,m) => sum + m.capturedValue, 0),
+        checks: ownMoves.filter(m => m.check).length,
+        captures: ownMoves.filter(m => m.capture).length
+    };
+}
+
+function renderAutomaticDecisionStudy() {
+    const root = document.getElementById("automaticDecisionStudy");
+    if (!root) return;
+    const rows = loadedGames.slice(-20).map((game, index) => ({
+        number: index + 1,
+        audit: auditDecisionGame(game)
+    })).filter(row => row.audit);
+    document.getElementById("decisionGames").textContent = rows.length + "/20";
+    const early = rows.filter(r => r.number <= 5).map(r => r.audit);
+    const late = rows.filter(r => r.number >= 16).map(r => r.audit);
+    const mean = (arr, key) => {
+        const vals = arr.map(x => x[key]).filter(Number.isFinite);
+        return vals.length ? vals.reduce((a,b) => a+b,0)/vals.length : null;
+    };
+    const fmt = v => v === null || !Number.isFinite(v) ? "—" : v.toFixed(1);
+    const allExposure = mean(rows.map(r => r.audit), "exposureRate");
+    const allLoss = mean(rows.map(r => r.audit), "replyCaptureValue");
+    document.getElementById("decisionExposure").textContent = allExposure === null ? "—" : fmt(allExposure) + "%";
+    document.getElementById("decisionLoss").textContent = allLoss === null ? "—" : fmt(allLoss) + " pts/game";
+    const measures = [
+        ["Moves with moved piece legally capturable", "exposureRate", "%"],
+        ["Material captured by opponent's next move", "replyCaptureValue", " pts/game"],
+        ["Checks per game", "checks", ""],
+        ["Captures per game", "captures", ""]
+    ];
+    document.getElementById("decisionComparison").innerHTML = measures.map(([label,key,suffix]) => {
+        const a = mean(early,key), b = mean(late,key);
+        const d = a === null || b === null ? null : b-a;
+        const better = key === "exposureRate" || key === "replyCaptureValue" ? d !== null && d < 0 : null;
+        return "<tr><td>"+label+"</td><td>"+(a===null?"Need data":fmt(a)+suffix)+"</td><td>"+(b===null?"Need data":fmt(b)+suffix)+"</td><td>"+(d===null?"Need data":(d>0?"+":"")+fmt(d)+suffix)+(better===null?"":(better?" ↓":" ↑"))+"</td></tr>";
+    }).join("");
+    document.getElementById("decisionGameRows").innerHTML = rows.map(r => {
+        const a = r.audit;
+        return "<tr><td>"+r.number+"</td><td>"+escapeHTML(a.opponent)+"</td><td>"+escapeHTML(a.result)+"</td><td>"+a.moves+"</td><td>"+a.exposed+"</td><td>"+a.replyCaptures+" ("+a.replyCaptureValue+" pts)</td><td>"+a.checks+"</td><td>"+a.captures+"</td></tr>";
+    }).join("") || '<tr><td colspan="8">No parseable PGNs found.</td></tr>';
+    document.getElementById("decisionAuditNote").textContent =
+        "Analyzed "+rows.length+" of the latest 20 PGNs available to this dashboard, in chronological order. Exposure means the opponent had a legal capture of the piece you just moved immediately after your move; it may be defended or tactically poisoned. “Material captured by next move” records the value of pieces the opponent actually took on their immediately following move. Checks and captures are activity counts, not proof of a best counterattack. No engine is used, so this audit cannot reliably judge every threat, missed tactic, or strongest move.";
+}
+
+function escapeHTML(value) {
+    return String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 }
 
 function loadSelectedReview() {
