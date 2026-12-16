@@ -210,6 +210,16 @@ leonidisao</textarea>
 </div>
 
 
+<div class="panel improvement-study" id="stockfishEngineTest">
+    <h2>Stockfish engine test · Experimental</h2>
+    <p class="review-note">First verify that the browser can load Stockfish before using it to score your games. This test runs a short analysis of the starting position; it does not yet change the 20-game audit.</p>
+    <button id="stockfishTestBtn" type="button" onclick="testStockfishEngine()">Test Stockfish engine</button>
+    <p id="stockfishTestStatus" class="engine-status">Not tested yet. The first test downloads approximately 1.8 MB of engine files.</p>
+    <div class="engine-progress"><span id="stockfishTestProgress"></span></div>
+    <p id="stockfishTestOutput" class="engine-note"></p>
+    <p class="engine-note">Uses the Stockfish.js 19.0.2 lite, single-threaded WebAssembly build. It runs locally in your browser after loading. Source and license: <a href="https://github.com/nmrugg/stockfish.js" target="_blank" rel="noopener" style="color:#76baff">Stockfish.js (GPL-3.0)</a>.</p>
+</div>
+
 <div class="panel improvement-study" id="automaticDecisionStudy">
     <h2>20-game automatic decision audit</h2>
     <p class="review-note">Uses the same Chess.com PGNs already downloaded for this analysis. The latest 20 parsed games are numbered oldest to newest; no PGN uploads or manual scoring required.</p>
@@ -2024,6 +2034,123 @@ function exportImprovementStudy() {
     const blob=new Blob([rows.join("\n")],{type:"text/csv;charset=utf-8"});
     const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="chess-improvement-study-by-time-control.csv";a.click();URL.revokeObjectURL(url);
 }
+
+/* Stockfish browser engine smoke test. This verifies UCI + WASM startup only. */
+let stockfishTestWorker = null;
+let stockfishTestWorkerUrl = null;
+let stockfishTestTimeout = null;
+function finishStockfishTest(ok, message, output) {
+    clearTimeout(stockfishTestTimeout);
+    if (stockfishTestWorker) {
+        try { stockfishTestWorker.terminate(); } catch (e) {}
+        stockfishTestWorker = null;
+    }
+    if (stockfishTestWorkerUrl) {
+        URL.revokeObjectURL(stockfishTestWorkerUrl);
+        stockfishTestWorkerUrl = null;
+    }
+    const button = document.getElementById("stockfishTestBtn");
+    button.disabled = false;
+    document.getElementById("stockfishTestStatus").textContent = message;
+    document.getElementById("stockfishTestStatus").className = "engine-status " + (ok ? "positive" : "negative");
+    document.getElementById("stockfishTestOutput").textContent = output || "";
+    document.getElementById("stockfishTestProgress").style.width = ok ? "100%" : "0%";
+}
+function testStockfishEngine() {
+    const button = document.getElementById("stockfishTestBtn");
+    const status = document.getElementById("stockfishTestStatus");
+    const output = document.getElementById("stockfishTestOutput");
+    const progress = document.getElementById("stockfishTestProgress");
+    button.disabled = true;
+    output.textContent = "";
+    progress.style.width = "8%";
+    status.className = "engine-status";
+    status.textContent = "Starting Stockfish worker…";
+    let completed = false;
+    const bases = [
+        "https://cdn.jsdelivr.net/npm/stockfish@19.0.2/",
+        "https://unpkg.com/stockfish@19.0.2/"
+    ];
+    let attempt = 0;
+    function startAttempt() {
+        const base = bases[attempt];
+        status.textContent = "Loading Stockfish 19.0.2 from " + (attempt === 0 ? "jsDelivr" : "unpkg") + "…";
+        progress.style.width = attempt === 0 ? "18%" : "10%";
+        const workerCode =
+            'self.Module = { locateFile: function(path) { return "' + base + '" + path; } };' +
+            'importScripts("' + base + 'stockfish-19-lite-single.js");';
+        stockfishTestWorkerUrl = URL.createObjectURL(new Blob([workerCode], {type:"text/javascript"}));
+        try {
+            stockfishTestWorker = new Worker(stockfishTestWorkerUrl);
+        } catch (error) {
+            if (attempt + 1 < bases.length) {
+                attempt++;
+                startAttempt();
+            } else {
+                completed = true;
+                finishStockfishTest(false, "Could not start the Stockfish worker: " + error.message,
+                    "Your browser or network may be blocking the engine download.");
+            }
+            return;
+        }
+        stockfishTestWorker.onmessage = function(event) {
+            const line = String(event.data || "");
+            if (line === "uciok") {
+                progress.style.width = "55%";
+                status.textContent = "Engine loaded. Checking readiness…";
+                stockfishTestWorker.postMessage("isready");
+            } else if (line === "readyok") {
+                progress.style.width = "72%";
+                status.textContent = "Engine ready. Analyzing a test position…";
+                stockfishTestWorker.postMessage("position startpos");
+                stockfishTestWorker.postMessage("go depth 10");
+            } else if (line.startsWith("info depth")) {
+                const depthMatch = line.match(/\bdepth\s+(\d+)/);
+                if (depthMatch) progress.style.width = Math.min(94, 72 + Number(depthMatch[1]) * 2) + "%";
+            } else if (line.startsWith("bestmove ")) {
+                completed = true;
+                finishStockfishTest(true, "Stockfish loaded and passed the test.",
+                    "Starting-position analysis completed. " + line + " The engine is responding correctly.");
+            } else if (line.startsWith("error") || line.startsWith("Error")) {
+                if (attempt + 1 < bases.length) {
+                    try { stockfishTestWorker.terminate(); } catch (e) {}
+                    if (stockfishTestWorkerUrl) URL.revokeObjectURL(stockfishTestWorkerUrl);
+                    stockfishTestWorker = null;
+                    stockfishTestWorkerUrl = null;
+                    attempt++;
+                    startAttempt();
+                } else {
+                    completed = true;
+                    finishStockfishTest(false, "Stockfish reported an engine error.", line);
+                }
+            }
+        };
+        stockfishTestWorker.onerror = function(event) {
+            if (attempt + 1 < bases.length) {
+                try { stockfishTestWorker.terminate(); } catch (e) {}
+                if (stockfishTestWorkerUrl) URL.revokeObjectURL(stockfishTestWorkerUrl);
+                stockfishTestWorker = null;
+                stockfishTestWorkerUrl = null;
+                attempt++;
+                startAttempt();
+            } else if (!completed) {
+                completed = true;
+                finishStockfishTest(false, "Stockfish could not load in this browser.",
+                    event.message || "The browser blocked the worker or the engine files could not be downloaded.");
+            }
+        };
+        stockfishTestWorker.postMessage("uci");
+    }
+    stockfishTestTimeout = setTimeout(function() {
+        if (!completed) {
+            completed = true;
+            finishStockfishTest(false, "Stockfish test timed out.",
+                "The engine did not finish its startup test. Check your connection and try again.");
+        }
+    }, 45000);
+    startAttempt();
+}
+
 </script>
 </body>
 </html>
