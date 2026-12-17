@@ -2067,9 +2067,10 @@ function testStockfishEngine() {
     status.className = "engine-status";
     status.textContent = "Starting Stockfish worker…";
     let completed = false;
+    // The published npm package stores the browser engine binaries in /bin/.
     const bases = [
-        "https://cdn.jsdelivr.net/npm/stockfish@19.0.2/",
-        "https://unpkg.com/stockfish@19.0.2/"
+        "https://cdn.jsdelivr.net/npm/stockfish@19.0.2/bin/",
+        "https://unpkg.com/stockfish@19.0.2/bin/"
     ];
     let attempt = 0;
     function startAttempt() {
