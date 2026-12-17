@@ -210,14 +210,23 @@ leonidisao</textarea>
 </div>
 
 
-<div class="panel improvement-study" id="stockfishEngineTest">
-    <h2>Stockfish engine test · Experimental</h2>
-    <p class="review-note">First verify that the browser can load Stockfish before using it to score your games. This test runs a short analysis of the starting position; it does not yet change the 20-game audit.</p>
-    <button id="stockfishTestBtn" type="button" onclick="testStockfishEngine()">Test Stockfish engine</button>
-    <p id="stockfishTestStatus" class="engine-status">Not tested yet. The first test downloads approximately 1.8 MB of engine files.</p>
-    <div class="engine-progress"><span id="stockfishTestProgress"></span></div>
-    <p id="stockfishTestOutput" class="engine-note"></p>
-    <p class="engine-note">Uses the Stockfish.js 19.0.2 lite, single-threaded WebAssembly build. It runs locally in your browser after loading. Source and license: <a href="https://github.com/nmrugg/stockfish.js" target="_blank" rel="noopener" style="color:#76baff">Stockfish.js (GPL-3.0)</a>.</p>
+<div class="panel improvement-study" id="decisionScoreStudy">
+    <h2>Five-question decision score · Rules-based</h2>
+    <p class="review-note">Scores your latest 20 available PGNs automatically. Each question receives 0–2 points using observable move patterns—not Stockfish. The score is a review aid, not a true measure of what you noticed or intended.</p>
+    <div class="metrics">
+      <div class="metric"><small>Games scored</small><strong id="fiveScoreGames">—</strong></div>
+      <div class="metric"><small>Average score</small><strong id="fiveScoreAverage">—</strong></div>
+      <div class="metric"><small>Possible points</small><strong>10/game</strong></div>
+    </div>
+    <div class="stretch-table-wrap"><table class="stretch-table">
+      <thead><tr><th>Question / observable proxy</th><th>Average</th><th>What it checks</th></tr></thead>
+      <tbody id="fiveScoreBreakdown"></tbody>
+    </table></div>
+    <div class="stretch-table-wrap"><table class="stretch-table">
+      <thead><tr><th>Game</th><th>Opponent</th><th>Result</th><th>Q1</th><th>Q2</th><th>Q3</th><th>Q4</th><th>Q5</th><th>Total</th></tr></thead>
+      <tbody id="fiveScoreGameRows"><tr><td colspan="9">Analyze a player to load PGNs.</td></tr></tbody>
+    </table></div>
+    <p id="fiveScoreNote" class="study-note">The five questions are translated into conservative PGN-based proxies. Your actual thought process cannot be recovered from game notation.</p>
 </div>
 
 <div class="panel improvement-study" id="automaticDecisionStudy">
@@ -877,6 +886,7 @@ function buildMoveReview(games) {
     if (loadedGames.length) loadSelectedReview();
     else document.getElementById("reviewContent").style.display = "none";
     renderAutomaticDecisionStudy();
+    renderFiveQuestionScores();
 }
 
 function auditDecisionGame(game) {
@@ -2035,123 +2045,93 @@ function exportImprovementStudy() {
     const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="chess-improvement-study-by-time-control.csv";a.click();URL.revokeObjectURL(url);
 }
 
-/* Stockfish browser engine smoke test. This verifies UCI + WASM startup only. */
-let stockfishTestWorker = null;
-let stockfishTestWorkerUrl = null;
-let stockfishTestTimeout = null;
-function finishStockfishTest(ok, message, output) {
-    clearTimeout(stockfishTestTimeout);
-    if (stockfishTestWorker) {
-        try { stockfishTestWorker.terminate(); } catch (e) {}
-        stockfishTestWorker = null;
-    }
-    if (stockfishTestWorkerUrl) {
-        URL.revokeObjectURL(stockfishTestWorkerUrl);
-        stockfishTestWorkerUrl = null;
-    }
-    const button = document.getElementById("stockfishTestBtn");
-    button.disabled = false;
-    document.getElementById("stockfishTestStatus").textContent = message;
-    document.getElementById("stockfishTestStatus").className = "engine-status " + (ok ? "positive" : "negative");
-    document.getElementById("stockfishTestOutput").textContent = output || "";
-    document.getElementById("stockfishTestProgress").style.width = ok ? "100%" : "0%";
-}
-function testStockfishEngine() {
-    const button = document.getElementById("stockfishTestBtn");
-    const status = document.getElementById("stockfishTestStatus");
-    const output = document.getElementById("stockfishTestOutput");
-    const progress = document.getElementById("stockfishTestProgress");
-    button.disabled = true;
-    output.textContent = "";
-    progress.style.width = "8%";
-    status.className = "engine-status";
-    status.textContent = "Starting Stockfish worker…";
-    let completed = false;
-    // The published npm package stores the browser engine binaries in /bin/.
-    const bases = [
-        "https://cdn.jsdelivr.net/npm/stockfish@19.0.2/bin/",
-        "https://unpkg.com/stockfish@19.0.2/bin/"
-    ];
-    let attempt = 0;
-    function startAttempt() {
-        const base = bases[attempt];
-        status.textContent = "Loading Stockfish 19.0.2 from " + (attempt === 0 ? "jsDelivr" : "unpkg") + "…";
-        progress.style.width = attempt === 0 ? "18%" : "10%";
-        const workerCode =
-            'self.Module = { locateFile: function(path) { return "' + base + '" + path; } };' +
-            'importScripts("' + base + 'stockfish-19-lite-single.js");';
-        stockfishTestWorkerUrl = URL.createObjectURL(new Blob([workerCode], {type:"text/javascript"}));
-        try {
-            stockfishTestWorker = new Worker(stockfishTestWorkerUrl);
-        } catch (error) {
-            if (attempt + 1 < bases.length) {
-                attempt++;
-                startAttempt();
-            } else {
-                completed = true;
-                finishStockfishTest(false, "Could not start the Stockfish worker: " + error.message,
-                    "Your browser or network may be blocking the engine download.");
-            }
-            return;
-        }
-        stockfishTestWorker.onmessage = function(event) {
-            const line = String(event.data || "");
-            if (line === "uciok") {
-                progress.style.width = "55%";
-                status.textContent = "Engine loaded. Checking readiness…";
-                stockfishTestWorker.postMessage("isready");
-            } else if (line === "readyok") {
-                progress.style.width = "72%";
-                status.textContent = "Engine ready. Analyzing a test position…";
-                stockfishTestWorker.postMessage("position startpos");
-                stockfishTestWorker.postMessage("go depth 10");
-            } else if (line.startsWith("info depth")) {
-                const depthMatch = line.match(/\bdepth\s+(\d+)/);
-                if (depthMatch) progress.style.width = Math.min(94, 72 + Number(depthMatch[1]) * 2) + "%";
-            } else if (line.startsWith("bestmove ")) {
-                completed = true;
-                finishStockfishTest(true, "Stockfish loaded and passed the test.",
-                    "Starting-position analysis completed. " + line + " The engine is responding correctly.");
-            } else if (line.startsWith("error") || line.startsWith("Error")) {
-                if (attempt + 1 < bases.length) {
-                    try { stockfishTestWorker.terminate(); } catch (e) {}
-                    if (stockfishTestWorkerUrl) URL.revokeObjectURL(stockfishTestWorkerUrl);
-                    stockfishTestWorker = null;
-                    stockfishTestWorkerUrl = null;
-                    attempt++;
-                    startAttempt();
-                } else {
-                    completed = true;
-                    finishStockfishTest(false, "Stockfish reported an engine error.", line);
-                }
-            }
-        };
-        stockfishTestWorker.onerror = function(event) {
-            if (attempt + 1 < bases.length) {
-                try { stockfishTestWorker.terminate(); } catch (e) {}
-                if (stockfishTestWorkerUrl) URL.revokeObjectURL(stockfishTestWorkerUrl);
-                stockfishTestWorker = null;
-                stockfishTestWorkerUrl = null;
-                attempt++;
-                startAttempt();
-            } else if (!completed) {
-                completed = true;
-                finishStockfishTest(false, "Stockfish could not load in this browser.",
-                    event.message || "The browser blocked the worker or the engine files could not be downloaded.");
-            }
-        };
-        stockfishTestWorker.postMessage("uci");
-    }
-    stockfishTestTimeout = setTimeout(function() {
-        if (!completed) {
-            completed = true;
-            finishStockfishTest(false, "Stockfish test timed out.",
-                "The engine did not finish its startup test. Check your connection and try again.");
-        }
-    }, 45000);
-    startAttempt();
-}
+/* Rules-based five-question decision scoring. No external engine or downloads. */
+function scoreDecisionGame(game) {
+    const replay = new Chess();
+    if (!replay.load_pgn(game.pgn, { sloppy: true })) return null;
+    const history = replay.history({ verbose: true });
+    const ownColor = game.color === "White" ? "w" : "b";
+    const board = new Chess();
+    const scores = [[],[],[],[],[]];
+    let ownMoveCount = 0, exposedCount = 0, replyTacticalCount = 0;
+    const value = p => PIECE_VALUES[p] || 0;
+    for (let i=0;i<history.length;i++) {
+        const move=history[i];
+        const before=board.fen();
+        const legalBefore=board.moves({verbose:true});
+        board.move(move.san);
+        if(move.color!==ownColor) continue;
+        ownMoveCount++;
+        const next=history[i+1];
+        const reply=history[i+1] && history[i+1].color!==ownColor ? history[i+1] : null;
+        const afterOwn=board.fen();
+        const replies=board.moves({verbose:true});
+        const exposed=replies.some(r=>r.to===move.to && !!r.captured);
+        const lostOnReply=!!(reply&&reply.captured);
+        const replyCheck=!!(reply&&/[+#]/.test(reply.san));
+        if(exposed) exposedCount++;
+        if(lostOnReply) replyTacticalCount++;
 
+        // Q1: response to the opponent's last move. This is only a proxy:
+        // recaptures/checks after an opponent capture/check are observable;
+        // the PGN cannot reveal what the player noticed.
+        const prev=history[i-1];
+        let q1=1;
+        if(prev && prev.color!==ownColor) {
+            const opponentMadeForcingMove=!!prev.captured || /[+#]/.test(prev.san);
+            if(opponentMadeForcingMove) {
+                const responseWasForcing=!!move.captured || /[+#]/.test(move.san);
+                q1=responseWasForcing?2:1;
+                if(reply && reply.captured && !move.captured) q1=0;
+            } else q1=1;
+        }
+        // Q2: how damaging was the opponent's immediate reply?
+        const q2=lostOnReply ? (value(reply.captured)>=3?0:1) : replyCheck?1:2;
+        // Q3: safety of the piece just moved, using legal immediate capture and actual reply.
+        const q3=lostOnReply ? 0 : exposed ? 1 : 2;
+        // Q4: tactical activity. Captures/checks/promotions are measurable,
+        // but not proof that all stronger tactics were found.
+        const forcing=!!move.captured || /[+#]/.test(move.san) || !!move.promotion;
+        const q4=forcing?2:1;
+        // Q5: objective purpose proxy: forcing move, central pawn advance,
+        // or development from the back rank. Strategic intent itself is unknowable.
+        const piece=move.piece, fromRank=Number(move.from[1]), toFile=move.to[0], toRank=Number(move.to[1]);
+        const centralPawn=piece==="p" && ["c","d","e","f"].includes(toFile) && Math.abs(fromRank-toRank)===1;
+        const development=(piece==="n"||piece==="b") && fromRank===(ownColor==="w"?1:8) && toRank!==(ownColor==="w"?1:8);
+        const q5=forcing||centralPawn||development?2:1;
+        [q1,q2,q3,q4,q5].forEach((v,j)=>scores[j].push(v));
+    }
+    if(!ownMoveCount)return null;
+    const avgs=scores.map(a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:0);
+    const total=avgs.reduce((a,b)=>a+b,0);
+    return {opponent:game.opponent,result:game.result,moves:ownMoveCount,parts:avgs,total,exposedCount,replyTacticalCount};
+}
+function renderFiveQuestionScores() {
+    const rows=loadedGames.slice(-20).map((g,i)=>({number:i+1,score:scoreDecisionGame(g)})).filter(x=>x.score);
+    const fmt=n=>Number.isFinite(n)?n.toFixed(1):"—";
+    document.getElementById("fiveScoreGames").textContent=rows.length+"/20";
+    const avg=rows.length?rows.reduce((a,r)=>a+r.score.total,0)/rows.length:null;
+    document.getElementById("fiveScoreAverage").textContent=avg===null?"—":fmt(avg)+"/10";
+    const labels=[
+      ["1. What was the opponent threatening?","Checks/captures in the opponent's last move and whether your reply was forcing."],
+      ["2. What was their strongest realistic reply?","Whether the immediate reply won material or gave check."],
+      ["3. Were your pieces safe?","Whether your moved piece could be captured immediately and whether it was taken."],
+      ["4. What tactical chances existed?","Whether your move used a check, capture, or promotion."],
+      ["5. Did your move have a purpose?","A limited proxy for forcing moves, central pawn advances, and piece development."]
+    ];
+    document.getElementById("fiveScoreBreakdown").innerHTML=labels.map((x,i)=>{
+      const vals=rows.map(r=>r.score.parts[i]);
+      const mean=vals.length?vals.reduce((a,b)=>a+b,0)/vals.length:null;
+      return "<tr><td>"+x[0]+"</td><td>"+fmt(mean)+" / 2</td><td>"+x[1]+"</td></tr>";
+    }).join("");
+    document.getElementById("fiveScoreGameRows").innerHTML=rows.map(r=>{
+      const p=r.score.parts;
+      return "<tr><td>"+r.number+"</td><td>"+escapeHTML(r.score.opponent)+"</td><td>"+escapeHTML(r.score.result)+"</td>"+
+        p.map(x=>"<td>"+fmt(x)+"</td>").join("")+"<td><strong>"+fmt(r.score.total)+"/10</strong></td></tr>";
+    }).join("")||'<tr><td colspan="9">No parseable PGNs found.</td></tr>';
+    document.getElementById("fiveScoreNote").textContent=
+      "Scored "+rows.length+" of the latest 20 PGNs available to this dashboard, oldest to newest. Each question is 0–2 per move, averaged across your moves and summed to 10. Q1 cannot establish what you noticed; Q2 only sees the immediate reply; Q4 does not identify missed tactics; Q5 cannot know your strategic intention. The system deliberately avoids claiming engine-level accuracy. Treat these numbers as prompts for reviewing games, not an objective chess rating.";
+}
 </script>
 </body>
 </html>
