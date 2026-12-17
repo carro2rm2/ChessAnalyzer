@@ -165,6 +165,21 @@ footer { text-align: center; color: #8293a3; font-size: 12px; margin: 25px 0; }
 #automaticDecisionStudy .stretch-table { min-width:680px; }
 #automaticDecisionStudy .metric strong { font-size:24px; }
 
+
+/* Section navigation */
+.tool-nav { position:sticky; top:0; z-index:50; margin:14px 0 20px; padding:12px; border:1px solid #334155; border-radius:12px; background:rgba(15,23,42,.96); backdrop-filter:blur(10px); box-shadow:0 6px 18px rgba(0,0,0,.18); }
+.tool-nav-heading { display:flex; flex-wrap:wrap; align-items:baseline; gap:8px 14px; margin:0 0 10px; }
+.tool-nav-heading strong { color:#f8fafc; }
+.tool-nav-heading span { color:#aebbd0; font-size:13px; }
+.tool-nav-grid { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:7px; }
+.tool-nav-grid a { display:flex; flex-direction:column; gap:4px; min-width:0; padding:9px 10px; border:1px solid #475569; border-radius:8px; color:#eaf2ff; background:#1e293b; text-decoration:none; }
+.tool-nav-grid a:hover,.tool-nav-grid a:focus { border-color:#60a5fa; background:#263b59; outline:none; }
+.tool-nav-grid a strong { font-size:13px; }
+.tool-nav-grid a small { color:#b8c7dc; font-size:11px; line-height:1.35; }
+.tool-nav a { scroll-margin-top:150px; }
+@media(max-width:900px) { .tool-nav-grid {grid-template-columns:repeat(3,minmax(0,1fr));} }
+@media(max-width:600px) { .tool-nav {position:relative;} .tool-nav-grid {grid-template-columns:repeat(2,minmax(0,1fr));} .tool-nav-grid a {padding:8px;} }
+
 </style>
 </head>
 <body>
@@ -173,96 +188,35 @@ footer { text-align: center; color: #8293a3; font-size: 12px; margin: 25px 0; }
     <h1>♟ ChessAnalyzer</h1>
     <div class="subtitle">Explore a player's consistency and demonstrated performance</div>
 </header>
+<nav class="tool-nav" aria-label="ChessAnalyzer sections">
+  <div class="tool-nav-heading"><strong>Jump to a section</strong><span>Start with player analysis, then explore the results and review tools.</span></div>
+  <div class="tool-nav-grid">
+    <a href="#analyzePlayerPanel"><strong>1. Analyze player</strong><small>Load Chess.com games and performance data</small></a>
+    <a href="#headToHeadPanel"><strong>2. Head-to-head</strong><small>Compare two players and simulate 100 games</small></a>
+    <a href="#results"><strong>3. Player dashboard</strong><small>Consistency, trends, results, and projections</small></a>
+    <a href="#moveReviewPanel"><strong>4. Game review</strong><small>Replay a game move by move</small></a>
+    <a href="#patternsPanel"><strong>5. Move patterns</strong><small>Review recurring behaviors across games</small></a>
+    <a href="#stretchComparisonPanel"><strong>6. Compare stretches</strong><small>Compare earlier and later groups of games</small></a>
+    <a href="#decisionScoreStudy"><strong>7. Decision score</strong><small>Five-question score across your latest 20 games</small></a>
+    <a href="#automaticDecisionStudy"><strong>8. Decision audit</strong><small>Immediate piece exposure and opponent replies</small></a>
+    <a href="#improvementStudy"><strong>9. Improvement study</strong><small>Compare groups of players across time controls</small></a>
+    <a href="#experimentalToolsPanel"><strong>Extra tools</strong><small>Material, pawn value, and resignation analyzers</small></a>
+  </div>
+</nav>
 
 
-<div class="panel improvement-study" id="improvementStudy">
-    <h2>Improvement Study · Experimental</h2>
-    <p class="review-note">Analyze all three Chess.com live time classes—bullet, blitz, and rapid. Every statistic and comparison is calculated separately within its own time class; ratings from different formats are never combined.</p>
-    <div class="study-groups">
-        <div>
-            <label for="studyImprovers"><strong>Improver group</strong> (one username per line)</label>
-            <textarea id="studyImprovers">yyds13232
-bofa1230
-roto2premium</textarea>
-        </div>
-        <div>
-            <label for="studyPlateau"><strong>Plateau group</strong> (one username per line)</label>
-            <textarea id="studyPlateau">carlito-rd
-retrospair
-leonidisao</textarea>
-        </div>
-    </div>
-    <div class="matchup-inputs" style="margin-top:10px">
-        <div><label for="studyRatingLow">Compare games from rating</label><input id="studyRatingLow" type="number" value="700" min="100" max="3000"></div>
-        <div><label for="studyRatingHigh">Through rating</label><input id="studyRatingHigh" type="number" value="999" min="100" max="3000"></div>
-    </div>
-    <div class="study-actions">
-        <button id="runStudyBtn" type="button" onclick="runImprovementStudy()">Run improvement study</button>
-        <button id="exportStudyBtn" type="button" class="study-secondary" onclick="exportImprovementStudy()" disabled>Export CSV</button>
-    </div>
-    <p id="studyStatus" class="status">Ready. The six usernames are prefilled.</p>
-    <div id="studyResults" class="study-results">
-        <p class="study-note"><strong>Comparison rule:</strong> Bullet is compared only with bullet, blitz only with blitz, and rapid only with rapid. The selected rating band is applied independently to each format's own rating history.</p>
-        <div id="studyClassResults"></div>
-        <p id="studyLimitations" class="study-note"></p>
-    </div>
-    <p class="study-note">This is an observational sample, not proof that any one habit causes improvement. Earliest archived ratings are not necessarily true starting ratings. PGN move counts are descriptive only—not blunder rates. Engine-based blunders and reliable clock-management statistics require separate analysis.</p>
-</div>
 
 
-<div class="panel improvement-study" id="decisionScoreStudy">
-    <h2>Five-question decision score · Rules-based</h2>
-    <p class="review-note">Scores your latest 20 available PGNs automatically. Each question receives 0–2 points using observable move patterns—not Stockfish. The score is a review aid, not a true measure of what you noticed or intended.</p>
-    <div class="metrics">
-      <div class="metric"><small>Games scored</small><strong id="fiveScoreGames">—</strong></div>
-      <div class="metric"><small>Average score</small><strong id="fiveScoreAverage">—</strong></div>
-      <div class="metric"><small>Possible points</small><strong>10/game</strong></div>
-    </div>
-    <div class="stretch-table-wrap"><table class="stretch-table">
-      <thead><tr><th>Question / observable proxy</th><th>Average</th><th>What it checks</th></tr></thead>
-      <tbody id="fiveScoreBreakdown"></tbody>
-    </table></div>
-    <div class="stretch-table-wrap"><table class="stretch-table">
-      <thead><tr><th>Game</th><th>Opponent</th><th>Result</th><th>Q1</th><th>Q2</th><th>Q3</th><th>Q4</th><th>Q5</th><th>Total</th></tr></thead>
-      <tbody id="fiveScoreGameRows"><tr><td colspan="9">Analyze a player to load PGNs.</td></tr></tbody>
-    </table></div>
-    <p id="fiveScoreNote" class="study-note">The five questions are translated into conservative PGN-based proxies. Your actual thought process cannot be recovered from game notation.</p>
-</div>
-
-<div class="panel improvement-study" id="automaticDecisionStudy">
-    <h2>20-game automatic decision audit</h2>
-    <p class="review-note">Uses the same Chess.com PGNs already downloaded for this analysis. The latest 20 parsed games are numbered oldest to newest; no PGN uploads or manual scoring required.</p>
-    <div class="metrics">
-      <div class="metric"><small>Games analyzed</small><strong id="decisionGames">—</strong></div>
-      <div class="metric"><small>Immediate exposure rate</small><strong id="decisionExposure">—</strong></div>
-      <div class="metric"><small>Material lost to next reply</small><strong id="decisionLoss">—</strong></div>
-    </div>
-    <div class="stretch-table-wrap">
-      <table class="stretch-table">
-        <thead><tr><th>Objective measure</th><th>Games 1–5</th><th>Games 16–20</th><th>Change</th></tr></thead>
-        <tbody id="decisionComparison"><tr><td colspan="4">Analyze a player to calculate this audit.</td></tr></tbody>
-      </table>
-    </div>
-    <h3>Game-by-game audit</h3>
-    <div class="stretch-table-wrap">
-      <table class="stretch-table">
-        <thead><tr><th>Game</th><th>Opponent</th><th>Result</th><th>Your moves</th><th>Moved piece exposed</th><th>Opponent captures on reply</th><th>Your checks</th><th>Your captures</th></tr></thead>
-        <tbody id="decisionGameRows"><tr><td colspan="8">Waiting for PGNs.</td></tr></tbody>
-      </table>
-    </div>
-    <p id="decisionAuditNote" class="engine-note">Rules-based audit only. A piece being legally capturable does not prove it was a blunder—it may be defended, poisoned, or intentionally sacrificed. This version does not identify the engine's best move, missed non-forcing threats, or the best counterattack. Stockfish is not being used.</p>
-</div>
-
-<div class="panel" style="text-align:center">
-    <h2>Experimental tools</h2>
-    <p class="review-note">Explore material beyond the traditional piece count.</p>
-    <p><a href="pgn-material.html" style="color:#76baff;font-weight:bold">Open PGN Material Analyzer →</a></p>
-    <p><a href="pawn-valuation.html" style="color:#76baff">Open Dynamic Pawn Valuation →</a></p>
-    <p><a href="resignation.html" style="color:#76baff">Open Resignation &amp; Survival Analyzer →</a></p>
-</div>
 
 
-<div class="panel">
+
+
+
+
+
+
+
+<div class="panel" id="analyzePlayerPanel">
     <h2>Analyze a Chess.com player</h2>
     <label for="username">Chess.com username</label>
     <input id="username" value="rmcarroll604" placeholder="Enter Chess.com username">
@@ -279,7 +233,7 @@ leonidisao</textarea>
 </div>
 
 
-<div class="panel predictor-panel">
+<div class="panel predictor-panel" id="headToHeadPanel">
     <h2>Head-to-head predictor</h2>
     <p class="review-note">Estimate how often each player would win across many comparable games. Percentages use the two players’ recent game results against opponents with similar rating gaps, blended with an Elo baseline. This is an empirical estimate, not yet a population-validated forecast.</p>
     <div class="matchup-inputs">
@@ -409,7 +363,7 @@ leonidisao</textarea>
     </div>
 
 
-    <div class="panel move-review-panel">
+    <div class="panel move-review-panel" id="moveReviewPanel">
         <h2>Move-by-move review</h2>
         <p class="review-note">Choose a recent game to replay it one move at a time. The review identifies observable events—captures, checks, castling, promotions, and pieces exposed to legal captures. It does not claim to know the engine's best move.</p>
         <div class="review-controls">
@@ -433,7 +387,7 @@ leonidisao</textarea>
         </div>
     </div>
 
-    <div class="panel">
+    <div class="panel" id="patternsPanel">
         <h2>Patterns across these games</h2>
         <p class="review-note">These totals summarize recorded move events across the loaded sample. They describe what happened, not whether a move was objectively strong.</p>
         <div id="aggregateStats" class="aggregate-grid">
@@ -453,7 +407,7 @@ leonidisao</textarea>
         <p id="overallPatternStatus" class="engine-status">Waiting for game analysis.</p>
     </div>
 
-    <div class="panel stretch-panel">
+    <div class="panel stretch-panel" id="stretchComparisonPanel">
         <h2>Stretch Comparison</h2>
         <p class="review-note">Choose any two stretches from the loaded games. Game numbers run oldest to newest. The ranges can be different lengths, but cannot overlap.</p>
         <div class="stretch-controls">
@@ -508,6 +462,91 @@ leonidisao</textarea>
         <p><strong>Best stretch:</strong> The strongest individual window found in the games analyzed. A short hot streak is less reliable than a longer sample.</p>
         <p class="muted">The trend is a comparison of two periods, not an official Chess.com rating change or a guarantee of future results.</p>
     </div>
+</div>
+
+<div class="panel improvement-study" id="improvementStudy">
+    <h2>Improvement Study · Experimental</h2>
+    <p class="review-note">Analyze all three Chess.com live time classes—bullet, blitz, and rapid. Every statistic and comparison is calculated separately within its own time class; ratings from different formats are never combined.</p>
+    <div class="study-groups">
+        <div>
+            <label for="studyImprovers"><strong>Improver group</strong> (one username per line)</label>
+            <textarea id="studyImprovers">yyds13232
+bofa1230
+roto2premium</textarea>
+        </div>
+        <div>
+            <label for="studyPlateau"><strong>Plateau group</strong> (one username per line)</label>
+            <textarea id="studyPlateau">carlito-rd
+retrospair
+leonidisao</textarea>
+        </div>
+    </div>
+    <div class="matchup-inputs" style="margin-top:10px">
+        <div><label for="studyRatingLow">Compare games from rating</label><input id="studyRatingLow" type="number" value="700" min="100" max="3000"></div>
+        <div><label for="studyRatingHigh">Through rating</label><input id="studyRatingHigh" type="number" value="999" min="100" max="3000"></div>
+    </div>
+    <div class="study-actions">
+        <button id="runStudyBtn" type="button" onclick="runImprovementStudy()">Run improvement study</button>
+        <button id="exportStudyBtn" type="button" class="study-secondary" onclick="exportImprovementStudy()" disabled>Export CSV</button>
+    </div>
+    <p id="studyStatus" class="status">Ready. The six usernames are prefilled.</p>
+    <div id="studyResults" class="study-results">
+        <p class="study-note"><strong>Comparison rule:</strong> Bullet is compared only with bullet, blitz only with blitz, and rapid only with rapid. The selected rating band is applied independently to each format's own rating history.</p>
+        <div id="studyClassResults"></div>
+        <p id="studyLimitations" class="study-note"></p>
+    </div>
+    <p class="study-note">This is an observational sample, not proof that any one habit causes improvement. Earliest archived ratings are not necessarily true starting ratings. PGN move counts are descriptive only—not blunder rates. Engine-based blunders and reliable clock-management statistics require separate analysis.</p>
+</div>
+
+<div class="panel improvement-study" id="decisionScoreStudy">
+    <h2>Five-question decision score · Rules-based</h2>
+    <p class="review-note">Scores your latest 20 available PGNs automatically. Each question receives 0–2 points using observable move patterns—not Stockfish. The score is a review aid, not a true measure of what you noticed or intended.</p>
+    <div class="metrics">
+      <div class="metric"><small>Games scored</small><strong id="fiveScoreGames">—</strong></div>
+      <div class="metric"><small>Average score</small><strong id="fiveScoreAverage">—</strong></div>
+      <div class="metric"><small>Possible points</small><strong>10/game</strong></div>
+    </div>
+    <div class="stretch-table-wrap"><table class="stretch-table">
+      <thead><tr><th>Question / observable proxy</th><th>Average</th><th>What it checks</th></tr></thead>
+      <tbody id="fiveScoreBreakdown"></tbody>
+    </table></div>
+    <div class="stretch-table-wrap"><table class="stretch-table">
+      <thead><tr><th>Game</th><th>Opponent</th><th>Result</th><th>Q1</th><th>Q2</th><th>Q3</th><th>Q4</th><th>Q5</th><th>Total</th></tr></thead>
+      <tbody id="fiveScoreGameRows"><tr><td colspan="9">Analyze a player to load PGNs.</td></tr></tbody>
+    </table></div>
+    <p id="fiveScoreNote" class="study-note">The five questions are translated into conservative PGN-based proxies. Your actual thought process cannot be recovered from game notation.</p>
+</div>
+
+<div class="panel improvement-study" id="automaticDecisionStudy">
+    <h2>20-game automatic decision audit</h2>
+    <p class="review-note">Uses the same Chess.com PGNs already downloaded for this analysis. The latest 20 parsed games are numbered oldest to newest; no PGN uploads or manual scoring required.</p>
+    <div class="metrics">
+      <div class="metric"><small>Games analyzed</small><strong id="decisionGames">—</strong></div>
+      <div class="metric"><small>Immediate exposure rate</small><strong id="decisionExposure">—</strong></div>
+      <div class="metric"><small>Material lost to next reply</small><strong id="decisionLoss">—</strong></div>
+    </div>
+    <div class="stretch-table-wrap">
+      <table class="stretch-table">
+        <thead><tr><th>Objective measure</th><th>Games 1–5</th><th>Games 16–20</th><th>Change</th></tr></thead>
+        <tbody id="decisionComparison"><tr><td colspan="4">Analyze a player to calculate this audit.</td></tr></tbody>
+      </table>
+    </div>
+    <h3>Game-by-game audit</h3>
+    <div class="stretch-table-wrap">
+      <table class="stretch-table">
+        <thead><tr><th>Game</th><th>Opponent</th><th>Result</th><th>Your moves</th><th>Moved piece exposed</th><th>Opponent captures on reply</th><th>Your checks</th><th>Your captures</th></tr></thead>
+        <tbody id="decisionGameRows"><tr><td colspan="8">Waiting for PGNs.</td></tr></tbody>
+      </table>
+    </div>
+    <p id="decisionAuditNote" class="engine-note">Rules-based audit only. A piece being legally capturable does not prove it was a blunder—it may be defended, poisoned, or intentionally sacrificed. This version does not identify the engine's best move, missed non-forcing threats, or the best counterattack. Stockfish is not being used.</p>
+</div>
+
+<div class="panel" style="text-align:center">
+    <h2>Experimental tools</h2>
+    <p class="review-note">Explore material beyond the traditional piece count.</p>
+    <p><a href="pgn-material.html" style="color:#76baff;font-weight:bold">Open PGN Material Analyzer →</a></p>
+    <p><a href="pawn-valuation.html" style="color:#76baff">Open Dynamic Pawn Valuation →</a></p>
+    <p><a href="resignation.html" style="color:#76baff">Open Resignation &amp; Survival Analyzer →</a></p>
 </div>
 
 <footer>ChessAnalyzer · Uses Chess.com's public Published Data API</footer>
