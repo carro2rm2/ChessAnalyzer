@@ -180,6 +180,37 @@ footer { text-align: center; color: #8293a3; font-size: 12px; margin: 25px 0; }
 @media(max-width:900px) { .tool-nav-grid {grid-template-columns:repeat(3,minmax(0,1fr));} }
 @media(max-width:600px) { .tool-nav {position:relative;} .tool-nav-grid {grid-template-columns:repeat(2,minmax(0,1fr));} .tool-nav-grid a {padding:8px;} }
 
+
+/* Human-level move trainer */
+.human-trainer-panel { border:1px solid #397b68; }
+.human-trainer-stats { display:grid; grid-template-columns:repeat(4,1fr); gap:9px; margin:14px 0; }
+.human-trainer-stat { background:#263747; border-radius:8px; padding:12px 7px; text-align:center; }
+.human-trainer-stat strong { display:block; font-size:22px; margin-bottom:4px; }
+.human-trainer-stat small { color:#b8c7d5; font-size:11px; }
+.human-trainer-controls { display:grid; grid-template-columns:1fr 1fr; gap:10px; align-items:end; }
+.human-trainer-controls label { display:block; color:#c7d3df; font-size:14px; }
+.human-trainer-controls select { margin:7px 0 12px; }
+.human-trainer-actions { display:flex; gap:9px; margin:10px 0; }
+.human-trainer-actions button { flex:1; }
+.human-board-wrap { display:flex; justify-content:center; margin:16px 0; }
+.human-board { width:min(100%,430px); aspect-ratio:1; display:grid; grid-template-columns:repeat(8,1fr); border:4px solid #526477; border-radius:5px; overflow:hidden; }
+.human-square { border:0; border-radius:0; padding:0; display:flex; align-items:center; justify-content:center; min-width:0; font-family:"Arial Unicode MS","Segoe UI Symbol",serif; font-size:clamp(22px,5.8vw,43px); line-height:1; cursor:pointer; }
+.human-square.light { background:#e6dfce; color:#17212b; }
+.human-square.dark { background:#78917d; color:#101820; }
+.human-square.selected { box-shadow:inset 0 0 0 5px #facc15; }
+.human-square.target { box-shadow:inset 0 0 0 5px #16a36a; }
+.human-square:disabled { opacity:1; cursor:default; }
+.human-quiz-feedback { border:1px solid #475569; background:#17232e; border-radius:8px; padding:13px; margin:12px 0; line-height:1.55; }
+.human-quiz-feedback.good { border-color:#16a36a; }
+.human-quiz-feedback.bad { border-color:#c65b5b; }
+.human-engine-progress { width:100%; height:9px; background:#101820; border-radius:8px; overflow:hidden; margin:10px 0; }
+.human-engine-progress span { display:block; width:0; height:100%; background:#65d6a3; transition:width .15s; }
+@media(max-width:600px) {
+ .human-trainer-stats { grid-template-columns:repeat(2,1fr); }
+ .human-trainer-controls { grid-template-columns:1fr; }
+ .human-trainer-actions { flex-direction:column; }
+}
+
 </style>
 </head>
 <body>
@@ -199,7 +230,8 @@ footer { text-align: center; color: #8293a3; font-size: 12px; margin: 25px 0; }
     <a href="#stretchComparisonPanel"><strong>6. Compare stretches</strong><small>Compare earlier and later groups of games</small></a>
     <a href="#decisionScoreStudy"><strong>7. Decision score</strong><small>Five-question score across your latest 20 games</small></a>
     <a href="#automaticDecisionStudy"><strong>8. Decision audit</strong><small>Immediate piece exposure and opponent replies</small></a>
-    <a href="#improvementStudy"><strong>9. Improvement study</strong><small>Compare groups of players across time controls</small></a>
+    <a href="#humanTrainerPanel"><strong>9. Human-level trainer</strong><small>Find serious mistakes; accept good alternatives</small></a>
+    <a href="#improvementStudy"><strong>10. Improvement study</strong><small>Compare groups of players across time controls</small></a>
     <a href="#experimentalToolsPanel"><strong>Extra tools</strong><small>Material, pawn value, and resignation analyzers</small></a>
   </div>
 </nav>
@@ -498,6 +530,41 @@ leonidisao</textarea>
     <p class="study-note">This is an observational sample, not proof that any one habit causes improvement. Earliest archived ratings are not necessarily true starting ratings. PGN move counts are descriptive only—not blunder rates. Engine-based blunders and reliable clock-management statistics require separate analysis.</p>
 </div>
 
+
+<div class="panel human-trainer-panel" id="humanTrainerPanel">
+    <h2>Human-level move trainer · Stockfish</h2>
+    <p class="review-note">Finds serious mistakes in your latest 20 games, then quizzes you on the position before each mistake. You get one attempt. A move counts as correct if Stockfish judges it to be within your selected tolerance of the best move—not only if you find the engine's first choice.</p>
+    <div class="human-trainer-controls">
+      <div><label for="humanTolerance">Acceptable difference from best move</label>
+        <select id="humanTolerance"><option value="75">0.75 pawns · stricter</option><option value="100" selected>1.0 pawn · recommended</option><option value="150">1.5 pawns · more forgiving</option></select>
+      </div>
+      <div><label for="humanDepth">Engine search depth</label>
+        <select id="humanDepth"><option value="8" selected>8 · faster</option><option value="10">10 · more thorough</option></select>
+      </div>
+    </div>
+    <div class="human-trainer-actions">
+      <button id="runHumanTrainerBtn" type="button" onclick="runHumanTrainerAnalysis()">Analyze latest 20 games</button>
+      <button id="nextHumanPuzzleBtn" type="button" class="study-secondary" onclick="nextHumanTrainerPuzzle()" disabled>Next puzzle</button>
+    </div>
+    <p id="humanTrainerStatus" class="status">Analyze a player first. Stockfish will run in your browser; the first load downloads a small engine and its WASM file.</p>
+    <div class="human-engine-progress"><span id="humanTrainerProgress"></span></div>
+    <div class="human-trainer-stats">
+      <div class="human-trainer-stat"><strong id="humanGamesAnalyzed">—</strong><small>Games analyzed</small></div>
+      <div class="human-trainer-stat"><strong id="humanBlundersFound">—</strong><small>Serious mistakes found</small></div>
+      <div class="human-trainer-stat"><strong id="humanQuizAccuracy">—</strong><small>Quiz accuracy</small></div>
+      <div class="human-trainer-stat"><strong id="humanQuizAnswered">0</strong><small>Questions answered</small></div>
+    </div>
+    <div id="humanQuizArea" style="display:none">
+      <h3 id="humanPuzzleHeading">Puzzle</h3>
+      <p id="humanPuzzlePrompt" class="review-note"></p>
+      <div class="human-board-wrap"><div id="humanQuizBoard" class="human-board" aria-label="Interactive chess position"></div></div>
+      <p id="humanChosenMove" class="position-label">Select a move on the board.</p>
+      <button id="submitHumanMoveBtn" type="button" onclick="submitHumanTrainerMove()" disabled>Submit my one attempt</button>
+      <div id="humanQuizFeedback" class="human-quiz-feedback" style="display:none"></div>
+    </div>
+    <p class="study-note">A “serious mistake” means your played move lost at least 2.0 pawns compared with the engine's best move at the chosen search depth. Quiz answers are accepted within the selected tolerance. Evaluations are engine estimates, not perfect truth; the lightweight browser engine is deliberately single-threaded to avoid special hosting requirements.</p>
+</div>
+
 <div class="panel improvement-study" id="decisionScoreStudy">
     <h2>Five-question decision score · Rules-based</h2>
     <p class="review-note">Scores your latest 20 available PGNs automatically. Each question receives 0–2 points using observable move patterns—not Stockfish. The score is a review aid, not a true measure of what you noticed or intended.</p>
@@ -552,7 +619,339 @@ leonidisao</textarea>
 <footer>ChessAnalyzer · Uses Chess.com's public Published Data API</footer>
 </div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js">
+/* Stockfish-backed human-level move trainer */
+let humanEngineWorker = null;
+let humanEngineReadyPromise = null;
+let humanEngineSearchPending = null;
+let humanEngineInitState = "new";
+let humanTrainerPuzzles = [];
+let humanTrainerPuzzleIndex = 0;
+let humanTrainerAnswered = 0;
+let humanTrainerCorrect = 0;
+let humanTrainerCurrent = null;
+let humanTrainerAnalysisRunning = false;
+let humanTrainerStopRequested = false;
+
+function humanTrainerSetStatus(message, isError=false) {
+    const el=document.getElementById("humanTrainerStatus");
+    if(!el)return;
+    el.textContent=message;
+    el.className=isError?"status error":"status";
+}
+function humanTrainerProgress(done,total) {
+    const pct=total?Math.max(0,Math.min(100,done/total*100)):0;
+    const bar=document.getElementById("humanTrainerProgress");
+    if(bar)bar.style.width=pct+"%";
+}
+function humanTrainerEngineMessage(event) {
+    const line=String(event.data||"").trim();
+    if(humanEngineInitState==="uci" && line==="uciok") {
+        humanEngineInitState="ready";
+        humanEngineWorker.postMessage("setoption name Threads value 1");
+        humanEngineWorker.postMessage("setoption name Hash value 32");
+        humanEngineWorker.postMessage("isready");
+        return;
+    }
+    if(humanEngineInitState==="ready" && line==="readyok" && humanEngineReadyResolve) {
+        humanEngineInitState="initialized";
+        humanEngineReadyResolve();
+        humanEngineReadyResolve=null;
+        return;
+    }
+    if(humanEngineSearchPending) {
+        const pending=humanEngineSearchPending;
+        if(line.startsWith("info ")) {
+            const cp=line.match(/\bscore cp (-?\d+)/);
+            const mate=line.match(/\bscore mate (-?\d+)/);
+            if(cp)pending.score=Number(cp[1]);
+            else if(mate) {
+                const n=Number(mate[1]);
+                pending.score=n>0?30000-n:-30000-n;
+            }
+        } else if(line.startsWith("bestmove ")) {
+            clearTimeout(pending.timeout);
+            humanEngineSearchPending=null;
+            const best=line.split(/\s+/)[1];
+            if(pending.score===null)pending.reject(new Error("Stockfish returned a move without an evaluation."));
+            else pending.resolve({score:pending.score,bestMove:best});
+        }
+    }
+}
+let humanEngineReadyResolve=null;
+function ensureHumanTrainerEngine() {
+    if(humanEngineReadyPromise)return humanEngineReadyPromise;
+    humanEngineReadyPromise=new Promise((resolve,reject)=>{
+        try {
+            humanEngineInitState="uci";
+            humanEngineWorker=new Worker("stockfish-loader.js");
+            humanEngineReadyResolve=resolve;
+            humanEngineWorker.onmessage=humanTrainerEngineMessage;
+            humanEngineWorker.onerror=(event)=>{
+                const error=new Error("Stockfish could not load. "+(event.message||"The browser blocked the engine worker or CDN."));
+                if(humanEngineReadyResolve){humanEngineReadyResolve=null;reject(error);}
+                if(humanEngineSearchPending){clearTimeout(humanEngineSearchPending.timeout);humanEngineSearchPending.reject(error);humanEngineSearchPending=null;}
+            };
+            humanEngineWorker.postMessage("uci");
+            setTimeout(()=>{
+                if(humanEngineInitState!=="initialized" && humanEngineReadyResolve) {
+                    humanEngineReadyResolve=null;
+                    reject(new Error("Stockfish did not finish loading within 30 seconds. Refresh the page and try again."));
+                }
+            },30000);
+        } catch(error) { reject(error); }
+    });
+    return humanEngineReadyPromise;
+}
+function humanTrainerSearch(fen,searchMove=null,depth=8) {
+    return new Promise((resolve,reject)=>{
+        if(!humanEngineWorker){reject(new Error("Stockfish is not initialized."));return;}
+        if(humanEngineSearchPending){reject(new Error("The engine is already analyzing another position."));return;}
+        const pending={score:null,resolve,reject,timeout:null};
+        pending.timeout=setTimeout(()=>{
+            if(humanEngineSearchPending===pending)humanEngineSearchPending=null;
+            reject(new Error("Stockfish search timed out. Try a lower search depth."));
+        },60000);
+        humanEngineSearchPending=pending;
+        humanEngineWorker.postMessage("position fen "+fen);
+        humanEngineWorker.postMessage("go depth "+depth+(searchMove?" searchmoves "+searchMove:""));
+    });
+}
+function humanTrainerUci(move) {
+    return move.from+move.to+(move.promotion||"");
+}
+function humanTrainerFormatEval(score) {
+    if(score>=29000)return "winning by mate";
+    if(score<=-29000)return "being mated";
+    return (score/100>=0?"+":"")+(score/100).toFixed(2)+" pawns";
+}
+function humanTrainerUciToSan(fen,uci) {
+    if(!uci||uci==="(none)"||uci==="0000")return "no legal move";
+    try {
+        const game=new Chess(fen);
+        const move={from:uci.slice(0,2),to:uci.slice(2,4)};
+        if(uci.length>4)move.promotion=uci[4];
+        const result=game.move(move);
+        return result?result.san:uci;
+    } catch(e) { return uci; }
+}
+async function runHumanTrainerAnalysis() {
+    if(humanTrainerAnalysisRunning)return;
+    if(!loadedGames.length) {
+        humanTrainerSetStatus("Analyze a Chess.com player first so the latest game PGNs are available.",true);
+        return;
+    }
+    const button=document.getElementById("runHumanTrainerBtn");
+    const depth=Number(document.getElementById("humanDepth").value)||8;
+    const games=loadedGames.slice(-20);
+    const tasks=[];
+    games.forEach((game,gameIndex)=>{
+        try {
+            const parsed=new Chess();
+            if(!parsed.load_pgn(game.pgn,{sloppy:true}))return;
+            const history=parsed.history({verbose:true});
+            const ownColor=game.color==="White"?"w":"b";
+            const replay=new Chess();
+            history.forEach((move,ply)=>{
+                const fen=replay.fen();
+                replay.move(move.san);
+                if(move.color===ownColor)tasks.push({game,gameIndex,ply,fen,move,uci:humanTrainerUci(move)});
+            });
+        } catch(error) { console.warn("Could not prepare trainer game",game.opponent,error); }
+    });
+    if(!tasks.length) {
+        humanTrainerSetStatus("No usable moves were found in the latest 20 PGNs.",true);
+        return;
+    }
+    humanTrainerAnalysisRunning=true;
+    humanTrainerStopRequested=false;
+    button.disabled=true;
+    document.getElementById("nextHumanPuzzleBtn").disabled=true;
+    document.getElementById("humanQuizArea").style.display="none";
+    humanTrainerPuzzles=[];
+    humanTrainerAnswered=0;
+    humanTrainerCorrect=0;
+    humanTrainerPuzzleIndex=0;
+    document.getElementById("humanGamesAnalyzed").textContent="0/"+games.length;
+    document.getElementById("humanBlundersFound").textContent="—";
+    document.getElementById("humanQuizAccuracy").textContent="—";
+    document.getElementById("humanQuizAnswered").textContent="0";
+    humanTrainerProgress(0,tasks.length);
+    try {
+        humanTrainerSetStatus("Loading Stockfish 19 lite… the first visit downloads the engine and its small WASM file.");
+        await ensureHumanTrainerEngine();
+        humanTrainerSetStatus("Stockfish ready. Analyzing "+tasks.length+" of your moves across the latest "+games.length+" games. This can take a while.");
+        const mistakes=[];
+        let completed=0,failed=0;
+        for(const task of tasks) {
+            if(humanTrainerStopRequested)break;
+            try {
+                const best=await humanTrainerSearch(task.fen,null,depth);
+                let played=best;
+                if(best.bestMove!==task.uci) played=await humanTrainerSearch(task.fen,task.uci,depth);
+                const loss=Math.max(0,best.score-played.score);
+                if(loss>=200)mistakes.push({
+                    fen:task.fen,move:task.move.san,uci:task.uci,bestMove:best.bestMove,
+                    bestScore:best.score,playedScore:played.score,loss,
+                    opponent:task.game.opponent,result:task.game.result,color:task.game.color,
+                    date:task.game.date,gameUrl:task.game.gameUrl,gameNumber:task.gameIndex+1,ply:task.ply
+                });
+            } catch(error) {
+                failed++;
+                console.warn("Stockfish skipped one move:",error);
+            }
+            completed++;
+            humanTrainerProgress(completed,tasks.length);
+            if(completed%5===0 || completed===tasks.length) {
+                humanTrainerSetStatus("Analyzed "+completed+" / "+tasks.length+" of your moves · "+mistakes.length+" serious mistakes found so far."+(failed?" "+failed+" positions skipped.":""));
+                document.getElementById("humanGamesAnalyzed").textContent=Math.min(games.length,Math.floor(completed/Math.max(1,tasks.length)*games.length))+"/"+games.length;
+                await new Promise(resolve=>setTimeout(resolve,0));
+            }
+        }
+        humanTrainerPuzzles=mistakes.sort((a,b)=>a.gameNumber-b.gameNumber||a.ply-b.ply);
+        document.getElementById("humanGamesAnalyzed").textContent=(humanTrainerStopRequested?"Stopped · ":"")+games.length+"/"+games.length;
+        document.getElementById("humanBlundersFound").textContent=humanTrainerPuzzles.length;
+        renderHumanTrainerStats();
+        if(humanTrainerPuzzles.length) {
+            humanTrainerSetStatus("Analysis complete. Found "+humanTrainerPuzzles.length+" serious mistakes (at least 2.0 pawns lost). Start with the first puzzle below.");
+            showHumanTrainerPuzzle();
+        } else {
+            humanTrainerSetStatus(humanTrainerStopRequested?"Analysis stopped. Run it again to finish.":"No moves lost 2.0 pawns or more at depth "+depth+". That is good news; try depth 10 or analyze another batch if you want a more thorough search.");
+        }
+        if(failed)humanTrainerSetStatus("Finished with "+failed+" positions skipped. "+humanTrainerPuzzles.length+" serious mistakes were found; the engine may have timed out on some positions.",true);
+    } catch(error) {
+        console.error(error);
+        humanTrainerSetStatus(error.message||"Stockfish analysis failed.",true);
+    } finally {
+        humanTrainerAnalysisRunning=false;
+        button.disabled=false;
+    }
+}
+function renderHumanTrainerStats() {
+    document.getElementById("humanQuizAnswered").textContent=humanTrainerAnswered;
+    document.getElementById("humanQuizAccuracy").textContent=humanTrainerAnswered?Math.round(humanTrainerCorrect/humanTrainerAnswered*100)+"%":"—";
+    document.getElementById("humanBlundersFound").textContent=humanTrainerPuzzles.length;
+}
+function showHumanTrainerPuzzle() {
+    const puzzle=humanTrainerPuzzles[humanTrainerPuzzleIndex];
+    const area=document.getElementById("humanQuizArea");
+    if(!puzzle) {
+        area.style.display="none";
+        document.getElementById("nextHumanPuzzleBtn").disabled=true;
+        humanTrainerSetStatus("You've completed every puzzle from this analysis. Your final accuracy was "+(humanTrainerAnswered?Math.round(humanTrainerCorrect/humanTrainerAnswered*100):0)+"% ("+humanTrainerCorrect+"/"+humanTrainerAnswered+").");
+        return;
+    }
+    humanTrainerCurrent={...puzzle,selected:null,chosen:null,attempted:false};
+    area.style.display="block";
+    document.getElementById("humanPuzzleHeading").textContent="Puzzle "+(humanTrainerPuzzleIndex+1)+" of "+humanTrainerPuzzles.length;
+    document.getElementById("humanPuzzlePrompt").textContent="You played "+puzzle.move+" against "+puzzle.opponent+" ("+puzzle.result+"). Find a move that keeps the position sound. You get one attempt; alternatives within the selected engine tolerance count as correct.";
+    document.getElementById("humanChosenMove").textContent="Select one of your pieces, then choose a destination.";
+    document.getElementById("submitHumanMoveBtn").disabled=true;
+    document.getElementById("humanQuizFeedback").style.display="none";
+    document.getElementById("nextHumanPuzzleBtn").disabled=true;
+    renderHumanTrainerBoard();
+}
+function renderHumanTrainerBoard() {
+    if(!humanTrainerCurrent)return;
+    const position=new Chess(humanTrainerCurrent.fen);
+    const board=position.board();
+    const root=document.getElementById("humanQuizBoard");
+    root.innerHTML="";
+    const whiteBottom=humanTrainerCurrent.color==="White";
+    const ranks=whiteBottom?[8,7,6,5,4,3,2,1]:[1,2,3,4,5,6,7,8];
+    const files=whiteBottom?["a","b","c","d","e","f","g","h"]:["h","g","f","e","d","c","b","a"];
+    const targets=humanTrainerCurrent.selected?position.moves({square:humanTrainerCurrent.selected,verbose:true}).map(m=>m.to):[];
+    ranks.forEach((rank,row)=>{
+        files.forEach((file,col)=>{
+            const square=file+rank;
+            const piece=board[8-rank]["abcdefgh".indexOf(file)];
+            const button=document.createElement("button");
+            button.type="button";
+            button.className="human-square "+(((row+col)%2===0)?"light":"dark");
+            if(square===humanTrainerCurrent.selected)button.classList.add("selected");
+            if(targets.includes(square))button.classList.add("target");
+            button.textContent=piece?PIECE_SYMBOLS[piece.color+piece.type]:"";
+            button.disabled=humanTrainerCurrent.attempted;
+            button.setAttribute("aria-label",square+(piece?" "+piece.type:""));
+            button.addEventListener("click",()=>humanTrainerBoardClick(square));
+            root.appendChild(button);
+        });
+    });
+}
+function humanTrainerBoardClick(square) {
+    if(!humanTrainerCurrent||humanTrainerCurrent.attempted)return;
+    const position=new Chess(humanTrainerCurrent.fen);
+    const selected=humanTrainerCurrent.selected;
+    if(selected) {
+        const choices=position.moves({square:selected,verbose:true}).filter(m=>m.to===square);
+        if(choices.length) {
+            humanTrainerCurrent.chosen=choices.find(m=>m.promotion==="q")||choices[0];
+            const move=humanTrainerCurrent.chosen;
+            document.getElementById("humanChosenMove").textContent="Your choice: "+move.san+" · "+move.from+" to "+move.to;
+            document.getElementById("submitHumanMoveBtn").disabled=false;
+            renderHumanTrainerBoard();
+            return;
+        }
+    }
+    const piece=position.get(square);
+    const userColor=humanTrainerCurrent.color==="White"?"w":"b";
+    if(piece&&piece.color===userColor) {
+        humanTrainerCurrent.selected=square;
+        humanTrainerCurrent.chosen=null;
+        document.getElementById("humanChosenMove").textContent="Selected "+square+". Choose a highlighted destination.";
+        document.getElementById("submitHumanMoveBtn").disabled=true;
+    } else {
+        humanTrainerCurrent.selected=null;
+        humanTrainerCurrent.chosen=null;
+        document.getElementById("humanChosenMove").textContent="Select one of your pieces, then choose a destination.";
+        document.getElementById("submitHumanMoveBtn").disabled=true;
+    }
+    renderHumanTrainerBoard();
+}
+async function submitHumanTrainerMove() {
+    if(!humanTrainerCurrent||!humanTrainerCurrent.chosen||humanTrainerCurrent.attempted)return;
+    const button=document.getElementById("submitHumanMoveBtn");
+    button.disabled=true;
+    humanTrainerCurrent.attempted=true;
+    const move=humanTrainerCurrent.chosen;
+    const uci=humanTrainerUci(move);
+    const feedback=document.getElementById("humanQuizFeedback");
+    feedback.style.display="block";
+    feedback.className="human-quiz-feedback";
+    feedback.textContent="Checking your move with Stockfish…";
+    try {
+        const depth=Number(document.getElementById("humanDepth").value)||8;
+        const played=await humanTrainerSearch(humanTrainerCurrent.fen,uci,depth);
+        const loss=Math.max(0,humanTrainerCurrent.bestScore-played.score);
+        const tolerance=Number(document.getElementById("humanTolerance").value)||100;
+        const correct=loss<=tolerance;
+        const bestSan=humanTrainerUciToSan(humanTrainerCurrent.fen,humanTrainerCurrent.bestMove);
+        const category=uci===humanTrainerCurrent.bestMove?"Best move":loss<=30?"Strong alternative":"Acceptable alternative";
+        humanTrainerAnswered++;
+        if(correct)humanTrainerCorrect++;
+        feedback.className="human-quiz-feedback "+(correct?"good":"bad");
+        feedback.innerHTML=(correct?"<strong>Correct — "+category+".</strong>":"<strong>Not quite — this move falls outside the acceptable range.</strong>")+
+          "<br>Your move: "+escapeHTML(move.san)+". Engine estimate: "+escapeHTML(humanTrainerFormatEval(played.score))+"."+
+          "<br>Best move: "+escapeHTML(bestSan)+". Best evaluation: "+escapeHTML(humanTrainerFormatEval(humanTrainerCurrent.bestScore))+"."+
+          "<br>Difference from best: "+(loss/100).toFixed(2)+" pawns. Allowed: "+(tolerance/100).toFixed(2)+" pawns.";
+        document.getElementById("humanChosenMove").textContent="Attempt used: "+move.san;
+        renderHumanTrainerBoard();
+        document.getElementById("nextHumanPuzzleBtn").disabled=false;
+        renderHumanTrainerStats();
+    } catch(error) {
+        humanTrainerCurrent.attempted=false;
+        button.disabled=false;
+        feedback.className="human-quiz-feedback bad";
+        feedback.textContent="Could not evaluate that attempt: "+error.message+". Your attempt has not been counted; please try submitting again.";
+    }
+}
+function nextHumanTrainerPuzzle() {
+    if(!humanTrainerCurrent||!humanTrainerCurrent.attempted)return;
+    humanTrainerPuzzleIndex++;
+    showHumanTrainerPuzzle();
+}
+
+</script>
 <script>
 const API = "https://api.chess.com/pub";
 const GAME_LIMIT = 100;
