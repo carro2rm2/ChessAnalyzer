@@ -2274,37 +2274,58 @@ async function ensureHumanTrainerEngine() {
     return true;
 }
 async function humanTrainerSearch(fen,searchMove=null,depth=8) {
+    // Normalize API evaluations to the side making the move in the original position.
+    // Candidate moves are evaluated by analyzing the resulting FEN, avoiding searchmoves.
+    const position = new Chess(fen);
+    const originalTurn = position.turn();
+    const signFor = color => color === "w" ? 1 : -1;
+    let requestFen = fen;
+    if (searchMove) {
+        const move = {from:searchMove.slice(0,2),to:searchMove.slice(2,4)};
+        if (searchMove.length > 4) move.promotion = searchMove[4];
+        const applied = position.move(move);
+        if (!applied) throw new Error("That move is not legal in the puzzle position.");
+        requestFen = position.fen();
+    }
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 25000);
+    const timeout = setTimeout(() => controller.abort(), 40000);
     try {
         const payload = {
-            fen: fen,
-            depth: Math.max(8, Math.min(18, (Number(depth) || 8) + 4)),
-            maxThinkingTime: 100,
-            variants: 1
+            fen:requestFen,
+            depth:Math.max(8,Math.min(18,(Number(depth)||8)+2)),
+            maxThinkingTime:100,
+            variants:1
         };
-        if (searchMove) payload.searchmoves = searchMove;
-        const response = await fetch("https://chess-api.com/v1", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(payload),
-            signal: controller.signal
-        });
-        if (!response.ok) {
-            if (response.status === 429) throw new Error("The chess analysis service is temporarily rate-limiting requests. Wait a minute and try again.");
-            throw new Error("Chess analysis service returned HTTP " + response.status + ".");
+        let data = null;
+        let lastError = null;
+        for (let attempt=0; attempt<3; attempt++) {
+            try {
+                const response = await fetch("https://chess-api.com/v1", {
+                    method:"POST",
+                    headers:{"Content-Type":"application/json"},
+                    body:JSON.stringify(payload),
+                    signal:controller.signal
+                });
+                if (response.status===429 || response.status>=500) {
+                    throw new Error("Chess analysis service temporarily unavailable (HTTP "+response.status+").");
+                }
+                if (!response.ok) throw new Error("Chess analysis service returned HTTP "+response.status+".");
+                data = await response.json();
+                if (data.type==="info" || data.type==="error" || typeof data.eval!=="number") {
+                    throw new Error(data.text || data.error || "The chess analysis service returned no usable evaluation.");
+                }
+                break;
+            } catch(error) {
+                lastError=error;
+                if (error.name==="AbortError") throw new Error("The chess analysis request timed out after 40 seconds.");
+                if (attempt===2) throw error;
+                await new Promise(resolve=>setTimeout(resolve,900*(attempt+1)));
+            }
         }
-        const data = await response.json();
-        if (data.type === "info" || typeof data.eval !== "number") {
-            throw new Error(data.text || "The chess analysis service did not return an evaluation.");
-        }
-        return {
-            score: Math.round(data.eval * 100),
-            bestMove: data.move || searchMove || ""
-        };
-    } catch (error) {
-        if (error.name === "AbortError") throw new Error("The chess analysis request timed out. Please retry.");
-        throw error;
+        if (!data) throw lastError || new Error("No evaluation was returned.");
+        let score = Math.round(data.eval*100)*signFor(position.turn());
+        if (searchMove) score = -score;
+        return {score,bestMove:searchMove || data.move || ""};
     } finally {
         clearTimeout(timeout);
     }
@@ -2379,6 +2400,7 @@ async function runHumanTrainerAnalysis() {
         humanTrainerSetStatus("Stockfish is ready. Analyzing "+tasks.length+" of your moves across the latest "+games.length+" games.");
         const mistakes=[];
         let completed=0,failed=0;
+        const failureReasons={};
         for(const task of tasks) {
             if(humanTrainerStopRequested)break;
             try {
@@ -2394,6 +2416,8 @@ async function runHumanTrainerAnalysis() {
                 });
             } catch(error) {
                 failed++;
+                const reason=error && error.message ? error.message : "Unknown engine error";
+                failureReasons[reason]=(failureReasons[reason]||0)+1;
                 console.warn("Stockfish skipped one move:",error);
             }
             completed++;
@@ -2414,7 +2438,13 @@ async function runHumanTrainerAnalysis() {
         } else {
             humanTrainerSetStatus(humanTrainerStopRequested?"Analysis stopped. Run it again to finish.":"No moves lost 2.0 pawns or more at depth "+depth+". That is good news; try depth 10 or analyze another batch if you want a more thorough search.");
         }
-        if(failed)humanTrainerSetStatus("Finished with "+failed+" positions skipped. "+humanTrainerPuzzles.length+" serious mistakes were found; the engine may have timed out on some positions.",true);
+        if(failed) {
+            const commonFailure=Object.entries(failureReasons).sort((a,b)=>b[1]-a[1])[0];
+            humanTrainerSetStatus("Finished with "+failed+" positions skipped. "+humanTrainerPuzzles.length+
+                " serious mistakes were found. Most common error: "+(commonFailure?commonFailure[0]:"Unknown engine error")+
+                (commonFailure?" ("+commonFailure[1]+" times).":"")+
+                " Try again later if the online engine is temporarily unavailable.",true);
+        }
     } catch(error) {
         console.error(error);
         humanTrainerSetStatus(error.message||"Stockfish analysis failed.",true);
