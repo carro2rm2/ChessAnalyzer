@@ -553,6 +553,10 @@ leonidisao</textarea>
       <div class="human-trainer-stat"><strong id="humanBlundersFound">—</strong><small>Serious mistakes found</small></div>
       <div class="human-trainer-stat"><strong id="humanQuizAccuracy">—</strong><small>Quiz accuracy</small></div>
       <div class="human-trainer-stat"><strong id="humanQuizAnswered">0</strong><small>Questions answered</small></div>
+      <div class="human-trainer-stat"><strong id="humanBestPct">—</strong><small>Best moves</small></div>
+      <div class="human-trainer-stat"><strong id="humanStrongPct">—</strong><small>Strong alternatives</small></div>
+      <div class="human-trainer-stat"><strong id="humanAcceptablePct">—</strong><small>Acceptable alternatives</small></div>
+      <div class="human-trainer-stat"><strong id="humanIncorrectPct">—</strong><small>Outside acceptable range</small></div>
     </div>
     <div id="humanQuizArea" style="display:none">
       <h3 id="humanPuzzleHeading">Puzzle</h3>
@@ -2248,6 +2252,10 @@ let humanTrainerPuzzles = [];
 let humanTrainerPuzzleIndex = 0;
 let humanTrainerAnswered = 0;
 let humanTrainerCorrect = 0;
+let humanTrainerBestCount = 0;
+let humanTrainerStrongCount = 0;
+let humanTrainerAcceptableCount = 0;
+let humanTrainerIncorrectCount = 0;
 let humanTrainerCurrent = null;
 let humanTrainerAnalysisRunning = false;
 let humanTrainerStopRequested = false;
@@ -2390,6 +2398,10 @@ async function runHumanTrainerAnalysis() {
     humanTrainerPuzzles=[];
     humanTrainerAnswered=0;
     humanTrainerCorrect=0;
+    humanTrainerBestCount=0;
+    humanTrainerStrongCount=0;
+    humanTrainerAcceptableCount=0;
+    humanTrainerIncorrectCount=0;
     humanTrainerPuzzleIndex=0;
     document.getElementById("humanGamesAnalyzed").textContent="0/"+games.length;
     document.getElementById("humanBlundersFound").textContent="—";
@@ -2450,6 +2462,11 @@ function renderHumanTrainerStats() {
     document.getElementById("humanQuizAnswered").textContent=humanTrainerAnswered;
     document.getElementById("humanQuizAccuracy").textContent=humanTrainerAnswered?Math.round(humanTrainerCorrect/humanTrainerAnswered*100)+"%":"—";
     document.getElementById("humanBlundersFound").textContent=humanTrainerPuzzles.length;
+    const pct=count=>humanTrainerAnswered?Math.round(count/humanTrainerAnswered*100)+"%":"—";
+    document.getElementById("humanBestPct").textContent=pct(humanTrainerBestCount);
+    document.getElementById("humanStrongPct").textContent=pct(humanTrainerStrongCount);
+    document.getElementById("humanAcceptablePct").textContent=pct(humanTrainerAcceptableCount);
+    document.getElementById("humanIncorrectPct").textContent=pct(humanTrainerIncorrectCount);
 }
 function showHumanTrainerPuzzle() {
     const puzzle=humanTrainerPuzzles[humanTrainerPuzzleIndex];
@@ -2548,6 +2565,10 @@ async function submitHumanTrainerMove() {
         const category=uci===humanTrainerCurrent.bestMove?"Best move":loss<=30?"Strong alternative":"Acceptable alternative";
         humanTrainerAnswered++;
         if(correct)humanTrainerCorrect++;
+        if(!correct)humanTrainerIncorrectCount++;
+        else if(uci===humanTrainerCurrent.bestMove)humanTrainerBestCount++;
+        else if(loss<=30)humanTrainerStrongCount++;
+        else humanTrainerAcceptableCount++;
         feedback.className="human-quiz-feedback "+(correct?"good":"bad");
         feedback.innerHTML=(correct?"<strong>Correct — "+category+".</strong>":"<strong>Not quite — this move falls outside the acceptable range.</strong>")+
           "<br>Your move: "+escapeHTML(move.san)+". Engine estimate: "+escapeHTML(humanTrainerFormatEval(played.score))+"."+
