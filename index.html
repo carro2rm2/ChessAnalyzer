@@ -546,7 +546,7 @@ leonidisao</textarea>
       <button id="runHumanTrainerBtn" type="button">Analyze latest 20 games</button>
       <button id="nextHumanPuzzleBtn" type="button" class="study-secondary" disabled>Next puzzle</button>
     </div>
-    <p id="humanTrainerStatus" class="status">Analyze a player first. Stockfish will run in your browser; the first load downloads a small engine and its WASM file.</p>
+    <p id="humanTrainerStatus" class="status">Analyze a player first. Stockfish runs in your browser. The compatibility build does not require a separate WASM download.</p>
     <div class="human-engine-progress"><span id="humanTrainerProgress"></span></div>
     <div class="human-trainer-stats">
       <div class="human-trainer-stat"><strong id="humanGamesAnalyzed">—</strong><small>Games analyzed</small></div>
@@ -2330,9 +2330,9 @@ function ensureHumanTrainerEngine() {
                     humanEngineReadyResolve=null;
                     humanEngineReadyPromise=null;
                     humanTrainerSetStatus("Stockfish started a worker but did not complete its UCI handshake. Check whether the engine JavaScript/WASM files were blocked, then retry.",true);
-                    reject(new Error("Stockfish did not finish loading within 30 seconds. The worker did not return uciok/readyok."));
+                    reject(new Error("Stockfish did not finish loading within 60 seconds. The worker did not return uciok/readyok."));
                 }
-            },30000);
+            },60000);
         } catch(error) { reject(error); }
     });
     return humanEngineReadyPromise;
@@ -2416,7 +2416,7 @@ async function runHumanTrainerAnalysis() {
     document.getElementById("humanQuizAnswered").textContent="0";
     humanTrainerProgress(0,tasks.length);
     try {
-        humanTrainerSetStatus("Loading Stockfish 19 lite… the first visit downloads the engine and its small WASM file.");
+        humanTrainerSetStatus("Loading Stockfish 19 compatibility build… this version avoids the WASM loader that was failing.");
         await ensureHumanTrainerEngine();
         humanTrainerSetStatus("Stockfish ready. Analyzing "+tasks.length+" of your moves across the latest "+games.length+" games. This can take a while.");
         const mistakes=[];
