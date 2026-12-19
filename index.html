@@ -546,7 +546,7 @@ leonidisao</textarea>
       <button id="runHumanTrainerBtn" type="button">Analyze latest 20 games</button>
       <button id="nextHumanPuzzleBtn" type="button" class="study-secondary" disabled>Next puzzle</button>
     </div>
-    <p id="humanTrainerStatus" class="status">Analyze a player first. This trainer uses an online Stockfish service, so no engine download or browser worker is required.</p>
+    <p id="humanTrainerStatus" class="status">Analyze a player first. This trainer uses Stockfish through the free <a href="https://chessvox.com" target="_blank" rel="noopener">ChessVox API</a>; requests are paced to respect its published 20-per-minute engine limit.</p>
     <div class="human-engine-progress"><span id="humanTrainerProgress"></span></div>
     <div class="human-trainer-stats">
       <div class="human-trainer-stat"><strong id="humanGamesAnalyzed">—</strong><small>Games analyzed</small></div>
@@ -2273,62 +2273,74 @@ async function ensureHumanTrainerEngine() {
     // No local engine download or worker handshake is needed.
     return true;
 }
+let humanTrainerLastEngineRequest = 0;
+const humanTrainerEngineCache = new Map();
+
+async function humanTrainerWaitForEngineSlot() {
+    // ChessVox allows 20 engine requests per minute per IP.
+    const wait = Math.max(0, 3100 - (Date.now() - humanTrainerLastEngineRequest));
+    if (wait) await new Promise(resolve => setTimeout(resolve, wait));
+    humanTrainerLastEngineRequest = Date.now();
+}
+
 async function humanTrainerSearch(fen,searchMove=null,depth=8) {
-    // Normalize API evaluations to the side making the move in the original position.
-    // Candidate moves are evaluated by analyzing the resulting FEN, avoiding searchmoves.
+    // ChessVox reports scoreCp from the side-to-move perspective.
+    // A candidate move changes the turn, so negate its resulting evaluation
+    // to compare it with the original player's best-move evaluation.
     const position = new Chess(fen);
-    const originalTurn = position.turn();
-    const signFor = color => color === "w" ? 1 : -1;
     let requestFen = fen;
     if (searchMove) {
         const move = {from:searchMove.slice(0,2),to:searchMove.slice(2,4)};
         if (searchMove.length > 4) move.promotion = searchMove[4];
-        const applied = position.move(move);
-        if (!applied) throw new Error("That move is not legal in the puzzle position.");
+        if (!position.move(move)) throw new Error("That move is not legal in the puzzle position.");
         requestFen = position.fen();
     }
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 40000);
-    try {
-        const payload = {
-            fen:requestFen,
-            depth:Math.max(8,Math.min(18,(Number(depth)||8)+2)),
-            maxThinkingTime:100,
-            variants:1
-        };
-        let data = null;
-        let lastError = null;
-        for (let attempt=0; attempt<3; attempt++) {
-            try {
-                const response = await fetch("https://chess-api.com/v1", {
-                    method:"POST",
-                    headers:{"Content-Type":"application/json"},
-                    body:JSON.stringify(payload),
-                    signal:controller.signal
-                });
-                if (response.status===429 || response.status>=500) {
-                    throw new Error("Chess analysis service temporarily unavailable (HTTP "+response.status+").");
-                }
-                if (!response.ok) throw new Error("Chess analysis service returned HTTP "+response.status+".");
-                data = await response.json();
-                if (data.type==="info" || data.type==="error" || typeof data.eval!=="number") {
-                    throw new Error(data.text || data.error || "The chess analysis service returned no usable evaluation.");
-                }
-                break;
-            } catch(error) {
-                lastError=error;
-                if (error.name==="AbortError") throw new Error("The chess analysis request timed out after 40 seconds.");
-                if (attempt===2) throw error;
-                await new Promise(resolve=>setTimeout(resolve,900*(attempt+1)));
+
+    const requestedDepth = Math.max(8, Math.min(16, (Number(depth) || 8) + 2));
+    const cacheKey = requestFen + "|" + requestedDepth;
+    let raw = humanTrainerEngineCache.get(cacheKey);
+
+    if (!raw) {
+        await humanTrainerWaitForEngineSlot();
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 35000);
+        try {
+            const response = await fetch("https://chessvox.com/api/v1/best-move", {
+                method:"POST",
+                headers:{"Content-Type":"application/json"},
+                body:JSON.stringify({fen:requestFen,depth:requestedDepth}),
+                signal:controller.signal
+            });
+            if (response.status === 429) {
+                const retryAfter = Math.max(1, Number(response.headers.get("Retry-After")) || 60);
+                throw new Error("Chess engine rate limit reached. Please wait about " + Math.ceil(retryAfter) + " seconds and try again.");
             }
+            if (!response.ok) throw new Error("Chess engine service returned HTTP " + response.status + ".");
+            const data = await response.json();
+            if (!data || data.gameOver && !data.bestMove) {
+                raw = {scoreCp:0,mateIn:null,bestMove:""};
+            } else if (!data.bestMove || !data.bestMove.uci ||
+                (data.scoreCp === null && !Number.isFinite(data.mateIn)) ||
+                (data.scoreCp !== null && !Number.isFinite(data.scoreCp))) {
+                throw new Error("Chess engine service returned an incomplete evaluation.");
+            } else {
+                raw = {scoreCp:data.scoreCp,mateIn:data.mateIn,bestMove:data.bestMove.uci};
+            }
+            humanTrainerEngineCache.set(cacheKey,raw);
+        } catch(error) {
+            if (error.name === "AbortError") throw new Error("Chess engine request timed out after 35 seconds.");
+            throw error;
+        } finally {
+            clearTimeout(timeout);
         }
-        if (!data) throw lastError || new Error("No evaluation was returned.");
-        let score = Math.round(data.eval*100)*signFor(position.turn());
-        if (searchMove) score = -score;
-        return {score,bestMove:searchMove || data.move || ""};
-    } finally {
-        clearTimeout(timeout);
     }
+
+    let score = raw.scoreCp;
+    if (score === null) {
+        score = raw.mateIn > 0 ? 30000 : raw.mateIn < 0 ? -30000 : 0;
+    }
+    if (searchMove) score = -score;
+    return {score:Math.round(score),bestMove:searchMove || raw.bestMove || ""};
 }
 function humanTrainerUci(move) {
     return move.from+move.to+(move.promotion||"");
