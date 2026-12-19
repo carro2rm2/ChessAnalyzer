@@ -543,8 +543,8 @@ leonidisao</textarea>
       </div>
     </div>
     <div class="human-trainer-actions">
-      <button id="runHumanTrainerBtn" type="button" onclick="runHumanTrainerAnalysis()">Analyze latest 20 games</button>
-      <button id="nextHumanPuzzleBtn" type="button" class="study-secondary" onclick="nextHumanTrainerPuzzle()" disabled>Next puzzle</button>
+      <button id="runHumanTrainerBtn" type="button">Analyze latest 20 games</button>
+      <button id="nextHumanPuzzleBtn" type="button" class="study-secondary" disabled>Next puzzle</button>
     </div>
     <p id="humanTrainerStatus" class="status">Analyze a player first. Stockfish will run in your browser; the first load downloads a small engine and its WASM file.</p>
     <div class="human-engine-progress"><span id="humanTrainerProgress"></span></div>
@@ -563,7 +563,7 @@ leonidisao</textarea>
       <p id="humanPuzzlePrompt" class="review-note"></p>
       <div class="human-board-wrap"><div id="humanQuizBoard" class="human-board" aria-label="Interactive chess position"></div></div>
       <p id="humanChosenMove" class="position-label">Select a move on the board.</p>
-      <button id="submitHumanMoveBtn" type="button" onclick="submitHumanTrainerMove()" disabled>Submit my one attempt</button>
+      <button id="submitHumanMoveBtn" type="button" disabled>Submit my one attempt</button>
       <div id="humanQuizFeedback" class="human-quiz-feedback" style="display:none"></div>
     </div>
     <p class="study-note">A “serious mistake” means your played move lost at least 2.0 pawns compared with the engine's best move at the chosen search depth. Quiz answers are accepted within the selected tolerance. Evaluations are engine estimates, not perfect truth; the lightweight browser engine is deliberately single-threaded to avoid special hosting requirements.</p>
@@ -2597,6 +2597,28 @@ function nextHumanTrainerPuzzle() {
     humanTrainerPuzzleIndex++;
     showHumanTrainerPuzzle();
 }
+
+
+/* Bind trainer controls directly instead of relying on inline HTML handlers. */
+(function bindHumanTrainerControls() {
+    const runButton = document.getElementById("runHumanTrainerBtn");
+    const nextButton = document.getElementById("nextHumanPuzzleBtn");
+    const submitButton = document.getElementById("submitHumanMoveBtn");
+    if (runButton) {
+        runButton.disabled = false;
+        runButton.addEventListener("click", function () {
+            runButton.disabled = true;
+            Promise.resolve(runHumanTrainerAnalysis()).catch(function (error) {
+                console.error("Human trainer launch failed:", error);
+                humanTrainerSetStatus(error.message || "The trainer could not start. Refresh and try again.", true);
+            }).finally(function () {
+                if (!humanTrainerAnalysisRunning) runButton.disabled = false;
+            });
+        });
+    }
+    if (nextButton) nextButton.addEventListener("click", nextHumanTrainerPuzzle);
+    if (submitButton) submitButton.addEventListener("click", submitHumanTrainerMove);
+})();
 
 
 </script>
