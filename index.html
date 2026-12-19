@@ -2243,11 +2243,9 @@ function renderFiveQuestionScores() {
     document.getElementById("fiveScoreNote").textContent=
       "Scored "+rows.length+" of the latest 20 PGNs available to this dashboard, oldest to newest. Each question is 0–2 per move, averaged across your moves and summed to 10. Q1 cannot establish what you noticed; Q2 only sees the immediate reply; Q4 does not identify missed tactics; Q5 cannot know your strategic intention. The system deliberately avoids claiming engine-level accuracy. Treat these numbers as prompts for reviewing games, not an objective chess rating.";
 }
-/* Stockfish-backed human-level move trainer */
-let humanEngineWorker = null;
-let humanEngineReadyPromise = null;
-let humanEngineSearchPending = null;
-let humanEngineInitState = "new";
+/* Server-evaluated human-level move trainer.
+   Uses the public chess-api.com Stockfish endpoint instead of a browser worker,
+   avoiding the WASM/worker startup failures on static GitHub Pages hosting. */
 let humanTrainerPuzzles = [];
 let humanTrainerPuzzleIndex = 0;
 let humanTrainerAnswered = 0;
@@ -2271,85 +2269,45 @@ function humanTrainerProgress(done,total) {
     const bar=document.getElementById("humanTrainerProgress");
     if(bar)bar.style.width=pct+"%";
 }
-function humanTrainerEngineMessage(event) {
-    const line=String(event.data && event.data.data!==undefined ? event.data.data : event.data || "").trim();
-    if(line.startsWith("info string")) {
-        humanTrainerSetStatus(line.replace(/^info string\\s*/,""));
-        return;
-    }
-    if(humanEngineInitState==="uci" && line==="uciok") {
-        humanEngineInitState="ready";
-        humanEngineWorker.postMessage("setoption name Threads value 1");
-        humanEngineWorker.postMessage("setoption name Hash value 32");
-        humanEngineWorker.postMessage("isready");
-        return;
-    }
-    if(humanEngineInitState==="ready" && line==="readyok" && humanEngineReadyResolve) {
-        humanEngineInitState="initialized";
-        humanEngineReadyResolve();
-        humanEngineReadyResolve=null;
-        return;
-    }
-    if(humanEngineSearchPending) {
-        const pending=humanEngineSearchPending;
-        if(line.startsWith("info ")) {
-            const cp=line.match(/\bscore cp (-?\d+)/);
-            const mate=line.match(/\bscore mate (-?\d+)/);
-            if(cp)pending.score=Number(cp[1]);
-            else if(mate) {
-                const n=Number(mate[1]);
-                pending.score=n>0?30000-n:-30000-n;
-            }
-        } else if(line.startsWith("bestmove ")) {
-            clearTimeout(pending.timeout);
-            humanEngineSearchPending=null;
-            const best=line.split(/\s+/)[1];
-            if(pending.score===null)pending.reject(new Error("Stockfish returned a move without an evaluation."));
-            else pending.resolve({score:pending.score,bestMove:best});
+async function ensureHumanTrainerEngine() {
+    // No local engine download or worker handshake is needed.
+    return true;
+}
+async function humanTrainerSearch(fen,searchMove=null,depth=8) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 25000);
+    try {
+        const payload = {
+            fen: fen,
+            depth: Math.max(8, Math.min(18, (Number(depth) || 8) + 4)),
+            maxThinkingTime: 100,
+            variants: 1
+        };
+        if (searchMove) payload.searchmoves = searchMove;
+        const response = await fetch("https://chess-api.com/v1", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+            signal: controller.signal
+        });
+        if (!response.ok) {
+            if (response.status === 429) throw new Error("The chess analysis service is temporarily rate-limiting requests. Wait a minute and try again.");
+            throw new Error("Chess analysis service returned HTTP " + response.status + ".");
         }
+        const data = await response.json();
+        if (data.type === "info" || typeof data.eval !== "number") {
+            throw new Error(data.text || "The chess analysis service did not return an evaluation.");
+        }
+        return {
+            score: Math.round(data.eval * 100),
+            bestMove: data.move || searchMove || ""
+        };
+    } catch (error) {
+        if (error.name === "AbortError") throw new Error("The chess analysis request timed out. Please retry.");
+        throw error;
+    } finally {
+        clearTimeout(timeout);
     }
-}
-let humanEngineReadyResolve=null;
-function ensureHumanTrainerEngine() {
-    if(humanEngineReadyPromise)return humanEngineReadyPromise;
-    humanEngineReadyPromise=new Promise((resolve,reject)=>{
-        try {
-            humanEngineInitState="uci";
-            humanEngineWorker=new Worker("stockfish-loader.js");
-            humanEngineReadyResolve=resolve;
-            humanEngineWorker.onmessage=humanTrainerEngineMessage;
-            humanEngineWorker.onerror=(event)=>{
-                const error=new Error("Stockfish worker error: "+(event.message||"The browser blocked the engine worker or CDN."));
-                humanEngineReadyPromise=null;
-                if(humanEngineReadyResolve){humanEngineReadyResolve=null;reject(error);}
-                if(humanEngineSearchPending){clearTimeout(humanEngineSearchPending.timeout);humanEngineSearchPending.reject(error);humanEngineSearchPending=null;}
-            };
-            humanEngineWorker.postMessage("uci");
-            setTimeout(()=>{
-                if(humanEngineInitState!=="initialized" && humanEngineReadyResolve) {
-                    humanEngineReadyResolve=null;
-                    humanEngineReadyPromise=null;
-                    humanTrainerSetStatus("Stockfish started a worker but did not complete its UCI handshake. Check whether the engine JavaScript/WASM files were blocked, then retry.",true);
-                    reject(new Error("Stockfish did not finish loading within 60 seconds. The worker did not return uciok/readyok."));
-                }
-            },60000);
-        } catch(error) { reject(error); }
-    });
-    return humanEngineReadyPromise;
-}
-function humanTrainerSearch(fen,searchMove=null,depth=8) {
-    return new Promise((resolve,reject)=>{
-        if(!humanEngineWorker){reject(new Error("Stockfish is not initialized."));return;}
-        if(humanEngineSearchPending){reject(new Error("The engine is already analyzing another position."));return;}
-        const pending={score:null,resolve,reject,timeout:null};
-        pending.timeout=setTimeout(()=>{
-            if(humanEngineSearchPending===pending)humanEngineSearchPending=null;
-            reject(new Error("Stockfish search timed out. Try a lower search depth."));
-        },60000);
-        humanEngineSearchPending=pending;
-        humanEngineWorker.postMessage("position fen "+fen);
-        humanEngineWorker.postMessage("go depth "+depth+(searchMove?" searchmoves "+searchMove:""));
-    });
 }
 function humanTrainerUci(move) {
     return move.from+move.to+(move.promotion||"");
@@ -2416,9 +2374,9 @@ async function runHumanTrainerAnalysis() {
     document.getElementById("humanQuizAnswered").textContent="0";
     humanTrainerProgress(0,tasks.length);
     try {
-        humanTrainerSetStatus("Loading Stockfish 19 compatibility build… this version avoids the WASM loader that was failing.");
+        humanTrainerSetStatus("Connecting to the online Stockfish analysis service… no browser engine download is required.");
         await ensureHumanTrainerEngine();
-        humanTrainerSetStatus("Stockfish ready. Analyzing "+tasks.length+" of your moves across the latest "+games.length+" games. This can take a while.");
+        humanTrainerSetStatus("Stockfish is ready. Analyzing "+tasks.length+" of your moves across the latest "+games.length+" games.");
         const mistakes=[];
         let completed=0,failed=0;
         for(const task of tasks) {
